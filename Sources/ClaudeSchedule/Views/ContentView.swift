@@ -1,13 +1,13 @@
 import SwiftUI
 
 enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
-    case today, schedule, planner, timer, leitner, spelling, countdown, phoneSync, notchbit, tasks, calendar, reports, galaxy, store, friends, groups, challenges, fightClub, settings, about
+    case today, schedule, planner, timer, leitner, spelling, countdown, phoneSync, notchbit, tasks, checklist, calendar, reports, galaxy, store, friends, groups, challenges, fightClub, settings, about
 
     var id: String { rawValue }
 
     /// Sidebar groups, in order: plan the week → do the work → progress & rewards → people → app
     static let sections: [(title: String, items: [SidebarItem])] = [
-        ("Plan", [.today, .schedule, .tasks, .calendar, .planner]),
+        ("Plan", [.today, .schedule, .tasks, .checklist, .calendar, .planner]),
         ("Focus", [.timer, .leitner, .spelling, .countdown, .reports]),
         ("Rewards", [.galaxy, .store]),
         ("Social", [.friends, .groups, .challenges, .fightClub]),
@@ -25,6 +25,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .countdown: "Countdown"
         case .phoneSync: "Phone Sync"
         case .tasks: "Tasks"
+        case .checklist: "Checklist"
         case .calendar: "Calendar"
         case .reports: "Reports"
         case .galaxy: "My Galaxy"
@@ -49,6 +50,7 @@ enum SidebarItem: String, CaseIterable, Identifiable, Hashable {
         case .countdown: "hourglass"
         case .phoneSync: MacSync.unlocked ? "iphone" : "lock.fill"
         case .tasks: "tray.full"
+        case .checklist: "checkmark.square"
         case .calendar: "calendar"
         case .reports: "chart.bar.xaxis"
         case .galaxy: "sparkles"
@@ -95,6 +97,8 @@ struct ContentView: View {
     var body: some View {
         @Bindable var router = router
         NavigationSplitView {
+            VStack(spacing: 0) {
+            SidebarCountdown()
             List(selection: $router.selection) {
                 ForEach(SidebarItem.sections, id: \.title) { section in
                     Section(section.title) {
@@ -118,7 +122,10 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
             .scrollContentBackground(pageColor != nil ? .hidden : .automatic)
             .background(pageColor ?? Color.clear)
-            .safeAreaInset(edge: .top) { SidebarCountdown() }
+            .modifier(NoTopScrollLine())
+            // Switching to or from Midnight Black changes how the sidebar is painted: build the list fresh so the old look can't get stuck
+            .id(allBlack)
+            }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     if timer.isActive { MiniTimer() }
@@ -141,6 +148,7 @@ struct ContentView: View {
                 }
             }
             .background(pageColor ?? Color.clear)
+            .id(allBlack)
         }
         // About opens as a small window over the current page (the page stays where it was)
         .onChange(of: router.selection) { old, new in
@@ -251,7 +259,7 @@ struct ContentView: View {
             let n = friends.friends.filter { $0.studyingNow != nil }.count
             if n > 0 { badge("\(n)", .green, help: "\(n) friend\(n == 1 ? " is" : "s are") studying right now") }
         case .leitner:
-            let n = LeitnerStore.shared.totalDue
+            let n = LeitnerStore.shared.badgeDue
             if n > 0 { badge("\(n)", .orange, help: "\(n) word\(n == 1 ? "" : "s") to review today") }
         case .challenges:
             let n = challenges.liveCount()
@@ -282,6 +290,7 @@ struct ContentView: View {
             case .countdown: CountdownPage()
             case .phoneSync: PhoneSyncPage()
             case .tasks: TasksView()
+            case .checklist: ChecklistPage()
             case .calendar: CalendarView()
             case .reports: ReportsView()
             case .galaxy: GalaxyPage()
@@ -402,5 +411,13 @@ enum SidebarReclick {
         if let o = view as? NSOutlineView { return o }
         for v in view.subviews { if let o = findOutline(in: v) { return o } }
         return nil
+    }
+}
+
+
+/// The sidebar list draws a thin dark line where its content scrolls under the countdown card. This switches that line off.
+struct NoTopScrollLine: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) { content.scrollEdgeEffectHidden(true, for: .top) } else { content }
     }
 }

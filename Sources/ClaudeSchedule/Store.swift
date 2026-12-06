@@ -28,6 +28,9 @@ struct ScheduleTodoRow: Identifiable, Hashable {
     let date: Date
     let isDone: Bool
     var isSkipped = false
+    /// This day's session was moved to another day: it stays here, marked, with the time already studied
+    var isMovedAway = false
+    var movedTo: Date?
 
     var id: UUID { entry.id }
 }
@@ -59,6 +62,10 @@ final class AppStore {
     var ieltsCategories: [IELTSCategory] = IELTSCategory.defaults { didSet { save() } }
     /// Universities and programs you apply to (Mission Control → Apply)
     var applyPrograms: [ApplyProgram] = [] { didSet { save() } }
+    /// Tasks → Checklist: categories (a book, a course…) with things to tick off, each with the date it was ticked
+    var checkGroups: [CheckGroup] = [] { didSet { save() } }
+    /// (older versions kept one flat list: it moves into a category when loaded)
+    var checklist: [CheckItem] = []
     /// Level Pass rewards taken
     var claimedLevels: [Int] = [] { didSet { save() } }
     /// Set after a study session is saved, to show the Level Pass (not saved)
@@ -73,6 +80,77 @@ final class AppStore {
     var groupWins: [String] = [] { didSet { save() } }
     /// Rocket gifts from the owner already added to rocketGrant (gift ids)
     var claimedGifts: [String] = [] { didSet { save() } }
+
+    // MARK: checklist
+    private func groupIndex(_ id: UUID) -> Int? { checkGroups.firstIndex { $0.id == id } }
+    /// Only one category is open at a time in its part (a skill's books, or the exams): opening one closes the others
+    private func collapseSiblings(of g: CheckGroup) {
+        for i in checkGroups.indices where checkGroups[i].id != g.id && checkGroups[i].section == g.section && checkGroups[i].skill == g.skill { checkGroups[i].collapsed = true }
+    }
+    func addCheckGroup(_ g: CheckGroup) { var n = g; n.collapsed = false; collapseSiblings(of: n); checkGroups.append(n) }
+    func deleteCheckGroup(_ id: UUID) { checkGroups.removeAll { $0.id == id } }
+    func renameCheckGroup(_ id: UUID, _ title: String) {
+        guard let i = groupIndex(id), checkGroups[i].title != title, !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        checkGroups[i].title = title
+    }
+    func setCheckGroupColor(_ id: UUID, _ hex: String) { if let i = groupIndex(id) { checkGroups[i].colorHex = hex } }
+    func toggleCheckGroupCollapsed(_ id: UUID) {
+        guard let i = groupIndex(id) else { return }
+        checkGroups[i].collapsed.toggle()
+        if !checkGroups[i].collapsed { collapseSiblings(of: checkGroups[i]) }
+    }
+    func addCheckItem(group: UUID, _ title: String) { if let i = groupIndex(group) { checkGroups[i].items.append(CheckItem(title: title)) } }
+    /// "Chapter" 1…8 adds Chapter 1 … Chapter 8
+    func addCheckSeries(group: UUID, prefix: String, from: Int, to: Int) {
+        guard let i = groupIndex(group), to >= from else { return }
+        for n in from...min(to, from + 299) { checkGroups[i].items.append(CheckItem(title: CheckSeries.label(prefix, n))) }
+    }
+    /// Finds a checklist node anywhere in the tree of items and sub-items, changes it, and re-works the "done" state of its parents
+    private func updateNode(_ items: inout [CheckItem], _ id: UUID, _ f: (inout CheckItem) -> Void) -> Bool {
+        for i in items.indices {
+            if items[i].id == id { f(&items[i]); return true }
+            if updateNode(&items[i].children, id, f) { Self.recomputeDone(&items[i]); return true }
+        }
+        return false
+    }
+    private func removeNode(_ items: inout [CheckItem], _ id: UUID) -> Bool {
+        if let i = items.firstIndex(where: { $0.id == id }) { items.remove(at: i); return true }
+        for i in items.indices where removeNode(&items[i].children, id) { Self.recomputeDone(&items[i]); return true }
+        return false
+    }
+    static func recomputeDone(_ n: inout CheckItem) {
+        guard !n.children.isEmpty else { return }
+        n.doneAt = n.children.allSatisfy(\.isDone) ? (n.children.compactMap(\.doneAt).max() ?? Date()) : nil
+    }
+    static func setDone(_ n: inout CheckItem, _ done: Bool, _ at: Date) {
+        n.doneAt = done ? at : nil
+        for i in n.children.indices { setDone(&n.children[i], done, at) }
+    }
+    func setCheck(group: UUID, item: UUID, done: Bool) {
+        guard let g = groupIndex(group) else { return }
+        let now = Date()
+        _ = updateNode(&checkGroups[g].items, item) { Self.setDone(&$0, done, now) }
+    }
+    func addCheckChild(group: UUID, parent: UUID, _ title: String) {
+        let t = title.trimmingCharacters(in: .whitespaces)
+        guard let g = groupIndex(group), !t.isEmpty else { return }
+        _ = updateNode(&checkGroups[g].items, parent) { $0.children.append(CheckItem(title: t)); $0.doneAt = nil }
+    }
+    /// Tick or un-tick one part of an exam ("listening-2"). When every part of every skill is ticked the exam is done (at the time of the last tick); un-tick any and it is not.
+    func setCheckPart(group: UUID, item: UUID, key: String, done: Bool) {
+        guard let g = groupIndex(group), let i = checkGroups[g].items.firstIndex(where: { $0.id == item }) else { return }
+        checkGroups[g].items[i].parts[key] = done ? Date() : nil
+        let parts = checkGroups[g].items[i].parts
+        checkGroups[g].items[i].doneAt = parts.count >= CheckItem.totalParts ? parts.values.max() : nil
+    }
+    func renameCheckItem(group: UUID, item: UUID, _ title: String) {
+        guard let g = groupIndex(group), !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        _ = updateNode(&checkGroups[g].items, item) { if $0.title != title { $0.title = title } }
+    }
+    func deleteCheckItem(group: UUID, item: UUID) {
+        guard let g = groupIndex(group) else { return }
+        _ = removeNode(&checkGroups[g].items, item)
+    }
 
     @ObservationIgnored let fileURL: URL
     @ObservationIgnored private var isLoading = false
@@ -100,11 +178,15 @@ final class AppStore {
         var ieltsTests: [IELTSTest] = []
         var ieltsCategories: [IELTSCategory] = IELTSCategory.defaults
         var applyPrograms: [ApplyProgram] = []
+        var checklist: [CheckItem] = []
+        var checkGroups: [CheckGroup] = []
 
         init(tasks: [TaskItem], categories: [Category], sessions: [StudySession], settings: AppSettings,
              schedule: [ScheduleEntry], scheduleDone: Set<String>, scheduleMoved: Set<String>,
              galaxy: [PlacedPlanet], avatarPlanet: String?, solarSystems: [SolarSystem], planners: [Planner],
-             scheduleSkipped: Set<String>, purchases: [Purchase], refundsUsed: Int, rocketGrant: Int, groupWins: [String], claimedGifts: [String], plannerFolders: [PlannerFolder], claimedLevels: [Int], ieltsTests: [IELTSTest], ieltsCategories: [IELTSCategory], applyPrograms: [ApplyProgram]) {
+             scheduleSkipped: Set<String>, purchases: [Purchase], refundsUsed: Int, rocketGrant: Int, groupWins: [String], claimedGifts: [String], plannerFolders: [PlannerFolder], claimedLevels: [Int], ieltsTests: [IELTSTest], ieltsCategories: [IELTSCategory], applyPrograms: [ApplyProgram], checklist: [CheckItem] = [], checkGroups: [CheckGroup] = []) {
+            self.checklist = checklist
+            self.checkGroups = checkGroups
             self.applyPrograms = applyPrograms
             self.ieltsCategories = ieltsCategories
             self.ieltsTests = ieltsTests
@@ -153,6 +235,8 @@ final class AppStore {
             ieltsTests = try c.decodeIfPresent([IELTSTest].self, forKey: .ieltsTests) ?? []
             ieltsCategories = try c.decodeIfPresent([IELTSCategory].self, forKey: .ieltsCategories) ?? IELTSCategory.defaults
             applyPrograms = try c.decodeIfPresent([ApplyProgram].self, forKey: .applyPrograms) ?? []
+            checklist = try c.decodeIfPresent([CheckItem].self, forKey: .checklist) ?? []
+            checkGroups = try c.decodeIfPresent([CheckGroup].self, forKey: .checkGroups) ?? []
         }
     }
 
@@ -225,6 +309,8 @@ final class AppStore {
             ieltsTests = snap.ieltsTests
             ieltsCategories = snap.ieltsCategories
             applyPrograms = snap.applyPrograms
+            checkGroups = snap.checkGroups
+            if !snap.checklist.isEmpty { checkGroups.insert(CheckGroup(title: "General", items: snap.checklist), at: 0) }
         }
     }
 
@@ -281,7 +367,7 @@ final class AppStore {
                             galaxy: galaxy, avatarPlanet: avatarPlanet, solarSystems: solarSystems,
                             planners: planners, scheduleSkipped: scheduleSkipped,
                             purchases: purchases, refundsUsed: refundsUsed,
-                            rocketGrant: rocketGrant, groupWins: groupWins, claimedGifts: claimedGifts, plannerFolders: plannerFolders, claimedLevels: claimedLevels, ieltsTests: ieltsTests, ieltsCategories: ieltsCategories, applyPrograms: applyPrograms)
+                            rocketGrant: rocketGrant, groupWins: groupWins, claimedGifts: claimedGifts, plannerFolders: plannerFolders, claimedLevels: claimedLevels, ieltsTests: ieltsTests, ieltsCategories: ieltsCategories, applyPrograms: applyPrograms, checklist: [], checkGroups: checkGroups)
         return try? encoder.encode(snap)
     }
 
@@ -622,18 +708,26 @@ final class AppStore {
     }
 
     /// Every schedule cell shown on a given day (classes and/or to-dos), ordered by time
-    func scheduleRows(on day: Date, kinds: Set<EntryKind> = [.fixed, .todo]) -> [ScheduleTodoRow] {
+    func scheduleRows(on day: Date, kinds: Set<EntryKind> = [.fixed, .todo], includeMoved: Bool = false) -> [ScheduleTodoRow] {
         let weekday = Cal.weekdayIndex(day)
         let start = Cal.persian.startOfDay(for: day)
         return schedule
             .filter { $0.weekday == weekday && kinds.contains($0.kind) && isShown($0, inWeekOf: day)
-                      && !isMoved($0.id, from: day) }
+                      && (includeMoved || !isMoved($0.id, from: day)) }
             .compactMap { e -> ScheduleTodoRow? in
                 guard let slot = slot(e.slotID) else { return nil }
-                return ScheduleTodoRow(entry: e, slot: slot, date: start, isDone: isDone(.schedule(e.id), on: start),
-                                       isSkipped: isSkipped(.schedule(e.id), on: start))
+                var row = ScheduleTodoRow(entry: e, slot: slot, date: start, isDone: isDone(.schedule(e.id), on: start),
+                                          isSkipped: isSkipped(.schedule(e.id), on: start))
+                // moved to another day: it stays on its own day, marked (if the new task is gone, it simply shows as normal)
+                if isMoved(e.id, from: day), let t = movedTask(e.id, on: day) { row.isMovedAway = true; row.movedTo = t.dueDate }
+                return row
             }
             .sorted { $0.slot.startMinute < $1.slot.startMinute }
+    }
+
+    /// The task that carries a moved occurrence on its new day
+    func movedTask(_ entryID: UUID, on day: Date) -> TaskItem? {
+        tasks.first { $0.carryEntryID == entryID && ($0.carryDay.map { Cal.persian.isDate($0, inSameDayAs: day) } ?? false) }
     }
 
     func isMoved(_ entryID: UUID, from day: Date) -> Bool {
@@ -660,6 +754,15 @@ final class AppStore {
             t.hasTime = true
             t.estimatedMinutes = slot.endMinute - slot.startMinute
         }
+        // the moved to-do keeps its target time and what was already studied on its own day
+        t.carryEntryID = entryID
+        t.carryDay = day
+        // on the new day the bar starts from zero for what is left: the time needed minus what was studied on the old day
+        let need = e.minutes ?? slot(e.slotID).flatMap { $0.isAnytime ? nil : $0.endMinute - $0.startMinute }
+        if let need {
+            let left = Double(need) - studiedSeconds(for: .schedule(entryID), on: day) / 60
+            t.needMinutes = left > 0.5 ? Int(left.rounded(.up)) : nil
+        }
         t.isDone = wasDone
         t.completedAt = wasDone ? Date() : nil
         tasks.append(t)
@@ -673,6 +776,15 @@ final class AppStore {
     /// Move a task to another day, keeping its time of day
     func moveTask(_ id: UUID, to day: Date?) {
         guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        // a weekly to-do that was moved away and is put back on its own day becomes that weekly to-do again, in its old place
+        if let day, let eid = tasks[i].carryEntryID, let cd = tasks[i].carryDay, entry(eid) != nil, Cal.persian.isDate(day, inSameDayAs: cd) {
+            let wasDone = tasks[i].isDone
+            restoreOccurrence(eid, on: cd)
+            if wasDone { scheduleDone.insert(doneKey(eid, cd)) }
+            for k in sessions.indices where sessions[k].taskID == id { sessions[k].taskID = nil; sessions[k].scheduleEntryID = eid }
+            tasks.remove(at: i)
+            return
+        }
         guard let day else {
             tasks[i].dueDate = nil
             tasks[i].hasTime = false

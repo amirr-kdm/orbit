@@ -53,27 +53,29 @@ struct ApplyCard: View {
                     ApplyStatusPill(status: p.status)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(p.displayName).font(.system(size: 19, weight: .bold, design: .rounded)).lineLimit(2).multilineTextAlignment(.leading)
+                    Text(p.programTitle).font(.system(size: 19, weight: .bold, design: .rounded)).lineLimit(2).multilineTextAlignment(.leading)
                     HStack(spacing: 6) {
-                        Text(p.program.isEmpty ? "No program name yet" : p.program).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        Text(p.displayName).font(.callout).foregroundStyle(.secondary).lineLimit(1)
                         Text(p.degree.title).font(.caption2.weight(.bold)).padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Capsule().fill(applyPurple.opacity(0.2))).foregroundStyle(applyPurple)
                     }
                 }
                 deadlineLine
                 ChipFlow(spacing: 6) {
+                    if let t = p.tuitionPerYear { ApplyChip(icon: "banknote", text: ApplyWorld.money(t, p.currency) + " / yr") }
                     ApplyChip(icon: p.funding.icon, text: p.funding.short, color: p.funding.color)
                     if let f = p.fee { ApplyChip(icon: p.feePaid ? "checkmark.circle.fill" : "creditcard", text: f == 0 ? "No fee" : ApplyWorld.money(f, p.currency), color: p.feePaid ? Color(hex: "#34C77B") : .secondary) }
                     if let q = p.qsRank { ApplyChip(icon: "rosette", text: "QS #\(q)", color: Color(hex: "#E8A33D")) }
                     if let m = p.durationMonths { ApplyChip(icon: "clock", text: m % 12 == 0 ? "\(m / 12) yr" : "\(m) mo") }
                     if p.tier != .none { ApplyChip(icon: "scope", text: p.tier.title, color: p.tier.color) }
                 }
-                if !p.professors.isEmpty {
+                let profs = store.universityProfessors(of: p).map(\.prof)
+                if !profs.isEmpty {
                     ChipFlow(spacing: 6) {
-                        ApplyChip(icon: "person.2.fill", text: "\(p.professors.count) professor\(p.professors.count == 1 ? "" : "s")")
-                        let replied = p.professors.filter { [.replied, .meeting, .positive].contains($0.contact) }.count
+                        ApplyChip(icon: "person.2.fill", text: "\(profs.count) professor\(profs.count == 1 ? "" : "s")")
+                        let replied = profs.filter { [.replied, .meeting, .positive].contains($0.contact) }.count
                         if replied > 0 { ApplyChip(icon: "arrowshape.turn.up.left.fill", text: "\(replied) replied", color: Color(hex: "#3FB6C8")) }
-                        let yes = p.professors.filter { $0.accepting == .yes }.count
+                        let yes = profs.filter { $0.accepting == .yes }.count
                         if yes > 0 { ApplyChip(icon: "checkmark.circle.fill", text: "\(yes) taking students", color: Color(hex: "#34C77B")) }
                     }
                 }
@@ -197,16 +199,17 @@ struct ApplyRow: View {
             Text(ApplyWorld.flag(p.country)).font(.system(size: 22))
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(p.displayName).font(.system(size: 15, weight: .bold, design: .rounded)).lineLimit(1)
+                    Text(p.programTitle).font(.system(size: 15, weight: .bold, design: .rounded)).lineLimit(1)
                     Spacer(minLength: 6)
                     ApplyStatusPill(status: p.status)
                 }
-                Text([p.program, p.city, p.country, p.qsRank.map { "QS #\($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text([p.displayName, p.city, p.country, p.qsRank.map { "QS #\($0)" } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 ChipFlow(spacing: 6) {
                     if let n = p.nextDeadline {
                         let days = ApplyProgram.daysUntil(n.date)
                         ApplyChip(icon: "calendar.badge.clock", text: "\(applyDate(n.date)) · \(ApplyWorld.countdown(days))", color: ApplyWorld.urgencyColor(days))
                     }
+                    if let t = p.tuitionPerYear { ApplyChip(icon: "banknote", text: ApplyWorld.money(t, p.currency) + " / yr") }
                     ApplyChip(icon: p.funding.icon, text: p.funding.short, color: p.funding.color)
                     if let f = p.fee { ApplyChip(icon: "creditcard", text: f == 0 ? "No fee" : ApplyWorld.money(f, p.currency)) }
                     ApplyChip(icon: "checklist", text: p.docs.isEmpty ? "no checklist" : "\(p.docsDone)/\(p.docs.count)", color: p.progress >= 1 ? Color(hex: "#34C77B") : applyPurple)
@@ -224,9 +227,9 @@ struct ApplyRow: View {
                 .buttonStyle(.plain).frame(width: 18)
                 Text(ApplyWorld.flag(p.country)).font(.system(size: 22)).frame(width: 30)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(p.displayName).font(.system(size: 15, weight: .bold, design: .rounded)).lineLimit(1)
+                    Text(p.programTitle).font(.system(size: 15, weight: .bold, design: .rounded)).lineLimit(1)
                     HStack(spacing: 5) {
-                        Text(p.program.isEmpty ? "—" : p.program).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(p.displayName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         Text(p.degree.title).font(.system(size: 9, weight: .bold)).padding(.horizontal, 5).padding(.vertical, 1)
                             .background(Capsule().fill(applyPurple.opacity(0.2))).foregroundStyle(applyPurple)
                     }
@@ -240,10 +243,13 @@ struct ApplyRow: View {
                 ApplyStatusPill(status: p.status).frame(width: 120, alignment: .leading)
                 deadline.frame(width: 190, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
-                    ApplyChip(icon: p.funding.icon, text: p.funding.short, color: p.funding.color)
-                    if let f = p.fee { Text(f == 0 ? "No fee" : ApplyWorld.money(f, p.currency)).font(.caption).foregroundStyle(p.feePaid ? Color(hex: "#34C77B") : .secondary) }
+                    Text(p.tuitionPerYear.map { ApplyWorld.money($0, p.currency) + " / yr" } ?? "—").font(.callout.weight(.bold)).lineLimit(1)
+                    HStack(spacing: 5) {
+                        ApplyChip(icon: p.funding.icon, text: p.funding.short, color: p.funding.color)
+                        if let f = p.fee { Text(f == 0 ? "No fee" : "fee " + ApplyWorld.money(f, p.currency)).font(.caption).foregroundStyle(p.feePaid ? Color(hex: "#34C77B") : .secondary).lineLimit(1) }
+                    }
                 }
-                .frame(width: 120, alignment: .leading)
+                .frame(width: 190, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(p.docs.isEmpty ? "—" : "\(p.docsDone)/\(p.docs.count)").font(.caption.weight(.bold).monospacedDigit())
                     GeometryReader { g in
@@ -284,7 +290,7 @@ struct ApplyRowHeader: View {
             Text("LOCATION").frame(width: 120, alignment: .leading)
             Text("STATUS").frame(width: 120, alignment: .leading)
             Text("NEXT DEADLINE").frame(width: 190, alignment: .leading)
-            Text("FUNDING / FEE").frame(width: 120, alignment: .leading)
+            Text("TUITION / FEE").frame(width: 190, alignment: .leading)
             Text("DOCS").frame(width: 80, alignment: .leading)
             Color.clear.frame(width: 10)
         }
@@ -376,7 +382,7 @@ struct ApplyDeadlinesTab: View {
                         Label("Programs without a close date", systemImage: "calendar.badge.plus").font(.headline)
                         ForEach(undated) { p in
                             Button { open(p.id) } label: {
-                                HStack { Text(ApplyWorld.flag(p.country)); Text(p.displayName).font(.callout.weight(.semibold)); Text(p.program).foregroundStyle(.secondary); Spacer()
+                                HStack { Text(ApplyWorld.flag(p.country)); Text(p.programTitle).font(.callout.weight(.semibold)); Text(p.university).foregroundStyle(.secondary); Spacer()
                                     Text("Add date").font(.caption.weight(.bold)).foregroundStyle(applyPurple) }
                                     .padding(10).background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05)))
                             }
@@ -401,8 +407,8 @@ struct ApplyDeadlinesTab: View {
                 Label(it.label, systemImage: it.icon).font(.callout.weight(.bold)).strikethrough(it.done)
                 HStack(spacing: 6) {
                     Text(ApplyWorld.flag(it.program.country))
-                    Text(it.program.displayName).font(.callout)
-                    if !it.program.program.isEmpty { Text("· " + it.program.program).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                    Text(it.program.programTitle).font(.callout)
+                    if !it.program.university.isEmpty { Text("· " + it.program.university).font(.callout).foregroundStyle(.secondary).lineLimit(1) }
                 }
             }
             Spacer()
@@ -598,7 +604,12 @@ struct AddApplySheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
-                labeled("University") { TextField("e.g. Technical University of Munich", text: $p.university).textFieldStyle(.roundedBorder) }
+                labeled("University") {
+                    ApplySuggestField(text: $p.university, placeholder: "e.g. Technical University of Munich", suggestions: store.knownUniversities().map(\.university))
+                }
+                if store.siblings(of: p).first(where: { $0.id != p.id }) != nil {
+                    Label("This university is already in your list: its country, city and QS ranking are filled in.", systemImage: "link").font(.caption).foregroundStyle(applyPurple)
+                }
                 labeled("Program") { TextField("e.g. MSc Computer Science", text: $p.program).textFieldStyle(.roundedBorder) }
                 labeled("Degree") {
                     Picker("", selection: $p.degree) { ForEach(ApplyDegree.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
@@ -634,6 +645,13 @@ struct AddApplySheet: View {
         }
         .padding(22).frame(width: 560)
         .onAppear { if let country { p.country = country }; if let city { p.city = city } }
+        .onChange(of: p.university) { _, _ in
+            // a university that is already in the list: copy the details every program of it shares
+            if let known = store.knownUniversities().first(where: { AppStore.uniKey($0.university) == AppStore.uniKey(p.university) }) {
+                p.country = known.country; p.city = known.city; p.qsRank = known.qsRank; p.website = known.website
+                p.currency = known.currency
+            }
+        }
     }
 
     private var countrySuggestions: [String] {

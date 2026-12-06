@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 private let ap = Color(hex: "#8E6BD8")
 
@@ -30,7 +31,7 @@ struct ApplyDetailView: View {
             HStack {
                 Button(action: back) { Label("Apply", systemImage: "chevron.left") }.buttonStyle(.borderless)
                 Spacer()
-                Text("\(ApplyWorld.flag(p.country)) \(p.displayName)").font(.headline).lineLimit(1)
+                Text("\(ApplyWorld.flag(p.country)) \(p.programTitle)").font(.headline).lineLimit(1)
                 Spacer()
                 Button { prog.starred.wrappedValue.toggle() } label: {
                     Image(systemName: p.starred ? "star.fill" : "star").foregroundStyle(p.starred ? Color.yellow : Color.secondary)
@@ -42,7 +43,7 @@ struct ApplyDetailView: View {
             Divider()
             Picker("", selection: sectionBinding) {
                 Text("Program").tag(0)
-                Text("Professors (\(p.professors.count))").tag(1)
+                Text("Professors (\(store.universityProfessors(of: p).count))").tag(1)
             }
             .pickerStyle(.segmented).labelsHidden().frame(width: 300).padding(.vertical, 8)
             Divider()
@@ -86,8 +87,8 @@ struct ApplyDetailView: View {
             HStack(alignment: .top, spacing: 14) {
                 Text(ApplyWorld.flag(p.country)).font(.system(size: 52))
                 VStack(alignment: .leading, spacing: 4) {
-                    TextField("University", text: prog.university).textFieldStyle(.plain).font(.system(size: 28, weight: .bold, design: .rounded))
-                    TextField("Program (e.g. MSc Computer Science)", text: prog.program).textFieldStyle(.plain).font(.title3).foregroundStyle(.secondary)
+                    TextField("Program (e.g. MSc Computer Science)", text: prog.program).textFieldStyle(.plain).font(.system(size: 28, weight: .bold, design: .rounded))
+                    TextField("University", text: prog.university).textFieldStyle(.plain).font(.title3).foregroundStyle(.secondary)
                     HStack(spacing: 8) {
                         Picker("", selection: prog.degree) { ForEach(ApplyDegree.allCases) { Text($0.title).tag($0) } }
                             .pickerStyle(.segmented).labelsHidden().frame(width: 270)
@@ -431,9 +432,7 @@ private struct ApplyMoneyCard: View {
                     .buttonStyle(.plain)
                 }
             }
-            if prog.funding == .funded || prog.funding == .partial {
-                LabeledRow(title: "Stipend / month") { AmountField(value: $prog.stipendPerMonth, prefix: ApplyWorld.symbol(prog.currency)) }
-            }
+            fundsList
             LabeledRow(title: "Funding note") { plainField(prog.funding == .selfFunded ? "Scholarships you could try…" : "Scholarship name, what it covers…", $prog.fundingNote) }
             Divider().opacity(0.5)
             Text(prog.funding == .funded ? "Costs you still pay (optional)" : "What it costs you").font(.callout.weight(.semibold))
@@ -445,6 +444,61 @@ private struct ApplyMoneyCard: View {
         .applyCard()
     }
 
+    // MARK: funds
+
+    @ViewBuilder private var fundsList: some View {
+        HStack {
+            Text("Scholarships & funds").font(.callout.weight(.semibold))
+            Spacer()
+            Button { withAnimation { prog.funds.append(ApplyFund()) } } label: { Label("Add fund", systemImage: "plus") }
+                .buttonStyle(.borderless).font(.callout)
+        }
+        if prog.funds.isEmpty {
+            Text("Add each scholarship or grant this university offers, with its amount and link. Tick the ones you get: the cost below shows what is left for you to pay.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        ForEach(prog.funds) { item in fundRow(elem($prog.funds, item.id, ApplyFund())) }
+    }
+
+    private func fundRow(_ f: Binding<ApplyFund>) -> some View {
+        let v = f.wrappedValue
+        let green = Color(hex: "#34C77B")
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Button { withAnimation(.easeOut(duration: 0.15)) { f.got.wrappedValue.toggle() } } label: {
+                    Image(systemName: v.got ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(v.got ? green : Color.secondary)
+                }
+                .buttonStyle(.plain).help(v.got ? "You get this fund" : "Tick when you get this fund")
+                TextField("Scholarship name", text: f.name).textFieldStyle(.plain).font(.callout.weight(.semibold))
+                Button { prog.funds.removeAll { $0.id == v.id } } label: { Image(systemName: "trash").foregroundStyle(.tertiary) }.buttonStyle(.plain)
+            }
+            HStack(spacing: 8) {
+                AmountField(value: f.amount, prefix: ApplyWorld.symbol(prog.currency)).frame(width: 150)
+                Picker("", selection: f.per) { ForEach(ApplyFundPer.allCases) { Text($0.title).tag($0) } }
+                    .labelsHidden().frame(width: 130)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 30)
+            HStack(spacing: 8) {
+                Image(systemName: "link").font(.caption).foregroundStyle(.secondary)
+                TextField("Link to the scholarship page", text: f.link).textFieldStyle(.roundedBorder)
+                if let u = Self.url(v.link) {
+                    Button { NSWorkspace.shared.open(u) } label: { Image(systemName: "arrow.up.right.square") }
+                        .buttonStyle(.borderless).help("Open the link")
+                }
+            }
+            .padding(.leading, 30)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 10).fill(v.got ? green.opacity(0.12) : Color.primary.opacity(0.05)))
+    }
+
+    private static func url(_ s: String) -> URL? {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return nil }
+        return URL(string: t.contains("://") ? t : "https://" + t)
+    }
+
     @ViewBuilder private var summary: some View {
         if let perYear = prog.costPerYear, let total = prog.costTotal {
             VStack(alignment: .leading, spacing: 4) {
@@ -454,9 +508,14 @@ private struct ApplyMoneyCard: View {
                     Text(ApplyWorld.money(total, prog.currency)).font(.title3.weight(.bold))
                 }
                 if prog.currency != "USD" { HStack { Spacer(); Text(ApplyWorld.moneyUSD(ApplyWorld.usd(total, prog.currency))).font(.caption).foregroundStyle(.secondary) } }
-                if let s = prog.stipendPerMonth, s > 0 {
+                if prog.fundsTotal > 0, let after = prog.costAfterFunds {
                     Divider().opacity(0.4)
-                    HStack { Text("Stipend per year").foregroundStyle(.secondary); Spacer(); Text(ApplyWorld.money(s * 12, prog.currency)).font(.callout.weight(.semibold)).foregroundStyle(Color(hex: "#34C77B")) }
+                    HStack { Text("Funds you get").foregroundStyle(.secondary); Spacer(); Text("− " + ApplyWorld.money(prog.fundsTotal, prog.currency)).font(.callout.weight(.semibold)).foregroundStyle(Color(hex: "#34C77B")) }
+                    HStack {
+                        Text("You pay after funds").font(.callout.weight(.semibold)); Spacer()
+                        Text(ApplyWorld.money(after, prog.currency)).font(.title3.weight(.bold)).foregroundStyle(Color(hex: "#34C77B"))
+                    }
+                    if prog.currency != "USD" { HStack { Spacer(); Text(ApplyWorld.moneyUSD(ApplyWorld.usd(after, prog.currency))).font(.caption).foregroundStyle(.secondary) } }
                 }
             }
             .font(.callout).padding(12)

@@ -48,6 +48,7 @@ struct ClaudeScheduleApp: App {
         _timer = State(initialValue: engine)
         TimerGuard.shared.start(timer: engine)
         NotchbitController.shared.configure(store: store, timer: engine)
+        Backup.start(dataFolder: store.dataFolder, leitnerFolder: LeitnerStore.shared.folder)
         MacSync.shared.start(store: store)
         let friends = FriendsService(store: store)
         _friends = State(initialValue: friends)
@@ -221,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Log out, shut down and restart are never held back, and "Quit Orbit completely" (Notchbit page) really quits.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let d = UserDefaults.standard
-        let keep = (d.object(forKey: "notchbit.keepRunning") as? Bool ?? true) && (d.object(forKey: "notchbit.enabled") as? Bool ?? true)
+        let keep = (d.object(forKey: "notchbit.keepRunning") as? Bool ?? false) && (d.object(forKey: "notchbit.enabled") as? Bool ?? true)
         if MainActor.assumeIsolated({ Self.reallyQuit }) || !keep { return .terminateNow }
         // the system asking (log out / shut down / restart) must go through
         let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))?.enumCodeValue
@@ -240,7 +241,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { MainActor.assumeIsolated { Self.showMain() } }
+        // the notch panel counts as a visible window, so `flag` alone is not enough: open the main window unless it is already on screen
+        MainActor.assumeIsolated {
+            let mainShown = NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }
+            if !mainShown { Self.showMain() }
+        }
         return true
     }
 

@@ -57,6 +57,8 @@ final class MacSync {
                 "countdowns": obj(CountdownStore.shared.events),
                 "schedule": obj(s.schedule), "timeSlots": obj(s.settings.timeSlots),
                 "scheduleDone": keys(s.scheduleDone), "scheduleMoved": keys(s.scheduleMoved), "scheduleSkipped": keys(s.scheduleSkipped),
+                "checkGroups": obj(s.checkGroups), "applyPrograms": obj(s.applyPrograms), "ieltsTests": obj(s.ieltsTests), "ieltsCategories": obj(s.ieltsCategories),
+                "ieltsTargets": Dictionary(uniqueKeysWithValues: IELTSSkill.allCases.map { ($0.rawValue, $0.target) }),
                 "leitnerBoxes": l.boxes, "leitnerCards": l.cards, "leitnerLog": l.log, "leitnerDailyGoal": LeitnerStore.shared.dailyGoal,
                 "evenWeekAnchor": ISO8601DateFormatter().string(from: s.settings.evenWeekAnchor),
                 "pomodoroMinutes": s.settings.pomodoroMinutes, "breakMinutes": s.settings.breakMinutes, "dailyGoalMinutes": s.settings.dailyGoalMinutes]
@@ -69,6 +71,7 @@ final class MacSync {
 
     private func applyDoc(_ doc: [String: Any]) {
         guard let s = store else { return }
+        Backup.run("before-sync", force: true)
         if let v = decode([TaskItem].self, doc["tasks"]), v != s.tasks { s.tasks = v }
         if let v = decode([Category].self, doc["categories"]), v != s.categories { s.categories = v }
         if let v = decode([StudySession].self, doc["sessions"]), v != s.sessions { s.sessions = v }
@@ -79,6 +82,11 @@ final class MacSync {
         if let v = keys("scheduleDone"), v != s.scheduleDone { s.scheduleDone = v }
         if let v = keys("scheduleMoved"), v != s.scheduleMoved { s.scheduleMoved = v }
         if let v = keys("scheduleSkipped"), v != s.scheduleSkipped { s.scheduleSkipped = v }
+        if let v = decode([CheckGroup].self, doc["checkGroups"]), v != s.checkGroups { s.checkGroups = v }
+        if let v = decode([ApplyProgram].self, doc["applyPrograms"]), v != s.applyPrograms { s.applyPrograms = v }
+        if let v = decode([IELTSTest].self, doc["ieltsTests"]), v != s.ieltsTests { s.ieltsTests = v }
+        if let v = decode([IELTSCategory].self, doc["ieltsCategories"]), !v.isEmpty, v != s.ieltsCategories { s.ieltsCategories = v }
+        if let t = doc["ieltsTargets"] as? [String: Double] { for k in IELTSSkill.allCases { if let x = t[k.rawValue], x != k.target { UserDefaults.standard.set(x, forKey: k.targetKey) } } }
         if let a = (doc["evenWeekAnchor"] as? String).flatMap({ ISO8601DateFormatter().date(from: $0) }), a != s.settings.evenWeekAnchor { s.settings.evenWeekAnchor = a }
         if let boxes = doc["leitnerBoxes"] as? [[String: Any]], let cards = doc["leitnerCards"] as? [[String: Any]], let log = doc["leitnerLog"] as? [[String: Any]] {
             LeitnerStore.shared.applySync(boxes: boxes, cards: cards, log: log)
@@ -148,7 +156,7 @@ private struct PhoneSyncPageContent: View {
                         }
                         Text("Type or paste this code into the iPhone app (Today → gear). Anyone with the code can read and change this data, so keep it private.")
                             .font(.caption).foregroundStyle(.secondary)
-                        Button("Make a new code…", role: .destructive) { code = SyncEngine.newCode(); Task { await sync.syncNow() } }
+                        Button("Make a new code…", role: .destructive) { code = SyncEngine.newCode(); UserDefaults.standard.removeObject(forKey: "sync.base"); Task { await sync.syncNow() } }
                             .controlSize(.small)
                     }
                     card("Status", "arrow.triangle.2.circlepath") {

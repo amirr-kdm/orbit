@@ -160,6 +160,7 @@ struct TaskRow: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                if let cd = task.carryDay { Label("Moved from " + Fmt.date(cd, "EEE MMM d", store.settings.primaryCalendar), systemImage: "arrow.uturn.left").font(.caption.weight(.bold)).foregroundStyle(.orange) }
                 if let m = task.needMinutes { NeedProgress(studied: store.studiedSeconds(for: .task(task.id), on: task.dueDate ?? Date()), needed: m).frame(maxWidth: 260) }
                 if missedTask { Label("Not done", systemImage: "xmark.circle.fill").font(.caption.weight(.bold)).foregroundStyle(.red) }
             }

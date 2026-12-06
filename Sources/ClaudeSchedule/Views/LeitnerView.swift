@@ -28,12 +28,14 @@ struct LeitnerView: View {
         var icon: String { self == .review ? "rectangle.on.rectangle.angled" : self == .words ? "text.alignleft" : "graduationcap.fill" }
     }
 
+    @AppStorage("leitner.showList") private var showList = true
+
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
                 hero
                 HStack(alignment: .top, spacing: 18) {
-                    boxList.frame(width: 250)
+                    if showList { boxList.frame(width: 300).transition(.move(edge: .leading).combined(with: .opacity)) }
                     Group {
                         if let name = selected, leitner.box(name) != nil { detail(name) } else { emptyState }
                     }
@@ -183,7 +185,8 @@ struct LeitnerView: View {
 
     private var boxList: some View {
         VStack(spacing: 10) {
-            ForEach(rows) { row in
+            // the boxes first, then the folders (topics) under them
+            ForEach(rows.filter { if case .box = $0 { return true } else { return false } } + rows.filter { if case .topic = $0 { return true } else { return false } }) { row in
                 switch row {
                 case .box(let b): boxTile(b)
                 case .topic(let t, let kids): topicGroup(t, kids)
@@ -205,19 +208,22 @@ struct LeitnerView: View {
         let words = kids.reduce(0) { $0 + $1.cards.count }
         return VStack(spacing: 8) {
             Button {
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                    if open { collapsed.insert(topic) } else { collapsed.remove(topic) }
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    if open { collapsed.insert(topic) } else {
+                        // only one folder is open at a time: opening this one closes the others
+                        collapsed.remove(topic)
+                        for t in leitner.topics where t != topic { collapsed.insert(t) }
+                    }
                 }
                 UserDefaults.standard.set(Array(collapsed), forKey: "leitner.collapsed")
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: open ? "folder.fill" : "folder").font(.title3).foregroundStyle(LeitnerLook.gradient(topic))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(topic).font(.headline).lineLimit(1)
+                        Text(topic).font(.headline).lineLimit(2).fixedSize(horizontal: false, vertical: true).help(topic)
                         Text("\(kids.count) box\(kids.count == 1 ? "" : "es") · \(words) words").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if due > 0 { Text("\(due) due").font(.caption2.weight(.heavy)).padding(.horizontal, 8).padding(.vertical, 2).background(Capsule().fill(Color(hex: "#EA580C"))).foregroundStyle(.white) }
                     Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary).rotationEffect(.degrees(open ? 0 : -90))
                 }
                 .padding(.horizontal, 14).padding(.vertical, 11)
@@ -235,7 +241,7 @@ struct LeitnerView: View {
                 VStack(spacing: 8) { ForEach(kids) { boxTile($0, inTopic: true) } }
                     .padding(.leading, 14)
                     .overlay(alignment: .leading) { Capsule().fill(Color.primary.opacity(0.12)).frame(width: 2).padding(.vertical, 6) }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(.opacity)
             }
         }
     }
@@ -247,9 +253,8 @@ struct LeitnerView: View {
         return Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { selected = b.name } } label: {
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
-                    Text(inTopic ? LeitnerStore.parts(b.name).title : b.name).font(inTopic ? .subheadline.weight(.semibold) : .headline).lineLimit(1)
+                    Text(inTopic ? LeitnerStore.parts(b.name).title : b.name).font(inTopic ? .subheadline.weight(.semibold) : .headline).lineLimit(2).fixedSize(horizontal: false, vertical: true).help(b.name)
                     Spacer()
-                    if due > 0 { Text("\(due) due").font(.caption2.weight(.heavy)).padding(.horizontal, 8).padding(.vertical, 2).background(Capsule().fill(.white.opacity(on ? 0.3 : 0.9))).foregroundStyle(on ? .white : Color(hex: "#EA580C")) }
                 }
                 HStack(spacing: 3) {
                     ForEach(0..<5, id: \.self) { i in
@@ -308,11 +313,26 @@ struct LeitnerView: View {
     private func detail(_ name: String) -> some View {
         VStack(spacing: 16) {
             HStack(spacing: 12) {
+                Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { showList.toggle() } } label: {
+                    Image(systemName: showList ? "sidebar.left" : "sidebar.leading").padding(8).background(Circle().fill(Color.primary.opacity(0.07)))
+                }
+                .buttonStyle(.plain).help(showList ? "Hide the list of boxes for more room" : "Show the list of boxes")
+                if !showList {
+                    Menu {
+                        ForEach(leitner.boxes) { b in Button(b.name.replacingOccurrences(of: LeitnerStore.topicSeparator, with: " › ")) { selected = b.name } }
+                    } label: { Image(systemName: "list.bullet").padding(8).background(Circle().fill(Color.primary.opacity(0.07))) }
+                        .menuStyle(.borderlessButton).fixedSize().help("Pick another box")
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     if let t = LeitnerStore.parts(name).topic { Label(t, systemImage: "folder.fill").font(.caption.weight(.bold)).foregroundStyle(.secondary).lineLimit(1) }
                     Text(LeitnerStore.parts(name).title).font(.system(size: 26, weight: .heavy, design: .rounded)).lineLimit(1)
                 }
                 Spacer()
+                Toggle(isOn: Binding(get: { leitner.countsInBadge(name) }, set: { leitner.setCountsInBadge([name], $0) })) {
+                    Text("In sidebar count").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                }
+                .toggleStyle(.switch).controlSize(.small).fixedSize()
+                .help("On: this box's due words are counted in the number next to Leitner Box in the sidebar. Off: they are left out.")
                 HStack(spacing: 2) {
                     ForEach(Tab.allCases) { t in
                         Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { tab = t } } label: {
@@ -463,7 +483,14 @@ private struct LeitnerWords: View {
         addNow(out)
     }
 
+    @State private var editing: LeitnerCard?
+    @State private var copied: UUID?
+
     var body: some View {
+        content.sheet(item: $editing) { LeitnerEditWordSheet(card: $0, box: box) }
+    }
+
+    @ViewBuilder private var content: some View {
         let cards = (leitner.box(box)?.cards ?? []).filter { !$0.isLearned && (search.isEmpty || $0.word.localizedCaseInsensitiveContains(search) || $0.meaning.localizedCaseInsensitiveContains(search)) }
         VStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 10) {
@@ -558,8 +585,15 @@ private struct LeitnerWords: View {
             RoundedRectangle(cornerRadius: 2).fill(LeitnerLook.color(c.box)).frame(width: 4, height: 30)
             Text(c.word).fontWeight(.bold)
             LeitnerPOSChip(pos: c.pos)
-            Text(c.meaning).foregroundStyle(.secondary).lineLimit(1)
+            Text(c.meaning.isEmpty ? "no meaning yet: click ✎ to write one" : c.meaning).foregroundStyle(c.meaning.isEmpty ? Color.orange : .secondary).lineLimit(1)
             Spacer()
+            Button {
+                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c.word, forType: .string)
+                copied = c.id
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if copied == c.id { copied = nil } }
+            } label: { Image(systemName: copied == c.id ? "checkmark" : "doc.on.doc").foregroundStyle(copied == c.id ? Color.green : .secondary) }
+                .buttonStyle(.plain).help("Copy the word")
+            Button { editing = c } label: { Image(systemName: "pencil").foregroundStyle(.secondary) }.buttonStyle(.plain).help("Edit the word and its meaning")
             Text(late > 0 ? "\(late)d late" : late == 0 ? "due today" : "in \(-late)d")
                 .font(.caption.weight(.semibold)).padding(.horizontal, 9).padding(.vertical, 3)
                 .background(Capsule().fill(late >= 0 ? Color.orange.opacity(0.18) : Color.primary.opacity(0.07))).foregroundStyle(late >= 0 ? .orange : .secondary)
@@ -567,7 +601,9 @@ private struct LeitnerWords: View {
         .padding(.horizontal, 14).padding(.vertical, 9)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
         .transition(.scale(scale: 0.95).combined(with: .opacity))
+        .onTapGesture(count: 2) { editing = c }
         .contextMenu {
+            Button("Edit word and meaning…") { editing = c }
             Menu("Move to section") { ForEach(1...5, id: \.self) { s in Button("Section \(s)") { leitner.move(c.id, in: box, toSection: s) } } }
             Button("Mark as learned") { leitner.move(c.id, in: box, toSection: LeitnerCard.learned) }
             Divider()
@@ -581,6 +617,7 @@ private struct LeitnerWords: View {
 private struct LeitnerLearned: View {
     let box: String
     @State private var leitner = LeitnerStore.shared
+    @State private var editing: LeitnerCard?
 
     var body: some View {
         let list = leitner.learned(in: box)
@@ -603,10 +640,13 @@ private struct LeitnerLearned: View {
                         Text(c.meaning).foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
                         Text(c.lastReview).font(.caption).foregroundStyle(.secondary)
+                        Button { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(c.word, forType: .string) } label: { Image(systemName: "doc.on.doc").foregroundStyle(.secondary) }
+                            .buttonStyle(.plain).help("Copy the word")
                     }
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(LeitnerLook.color(6).opacity(0.10)))
                     .contextMenu {
+                        Button("Edit word and meaning…") { editing = c }
                         Button("Back to section 1") { leitner.move(c.id, in: box, toSection: 1) }
                         Divider()
                         Button("Delete", role: .destructive) { leitner.delete(c.id, in: box) }
@@ -615,6 +655,7 @@ private struct LeitnerLearned: View {
             }
         }
         .animation(.spring(response: 0.4, dampingFraction: 0.85), value: list.count)
+        .sheet(item: $editing) { LeitnerEditWordSheet(card: $0, box: box) }
     }
 }
 
@@ -644,5 +685,63 @@ struct LeitnerReportChart: View {
                 .frame(height: 140)
             }
         }
+    }
+}
+
+
+/// Change a word, write or fix its meaning by hand, set its type, or fill the meaning from the Mac's dictionary
+private struct LeitnerEditWordSheet: View {
+    let card: LeitnerCard
+    let box: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var leitner = LeitnerStore.shared
+    @State private var word = ""
+    @State private var meaning = ""
+    @State private var pos = ""
+    @State private var note = ""
+
+    private static let types = ["", "noun", "verb", "adjective", "adverb", "preposition", "conjunction", "pronoun", "determiner", "exclamation"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Edit word").font(.title3.weight(.bold))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Word").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                TextField("Word", text: $word).textFieldStyle(.roundedBorder)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Meaning").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button { if let m = LeitnerDictionary.define(word) { meaning = m; note = "" } else { note = "The Mac's dictionary has nothing for this word." } } label: { Label("Fill from dictionary", systemImage: "book") }
+                        .controlSize(.small)
+                }
+                TextEditor(text: $meaning).font(.body).frame(minHeight: 110).padding(6).scrollContentBackground(.hidden)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.07)))
+                if !note.isEmpty { Text(note).font(.caption).foregroundStyle(.orange) }
+                Text("Write it in any language, or add your own example after the meaning.").font(.caption).foregroundStyle(.tertiary)
+            }
+            HStack {
+                Text("Type").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Picker("", selection: $pos) { ForEach(Self.types, id: \.self) { Text($0.isEmpty ? "None" : $0).tag($0) } }.labelsHidden().frame(width: 150)
+                Spacer()
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
+                    let w = word.trimmingCharacters(in: .whitespacesAndNewlines)
+                    leitner.update(card.id, in: box) { c in
+                        if !w.isEmpty { c.word = w }
+                        c.meaning = meaning.trimmingCharacters(in: .whitespacesAndNewlines)
+                        c.pos = pos
+                    }
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(22).frame(width: 460)
+        .onAppear { word = card.word; meaning = card.meaning; pos = card.pos }
     }
 }

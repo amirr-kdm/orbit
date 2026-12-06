@@ -26,6 +26,8 @@ struct NotchbitView: View {
     @State private var framesKey = ""
     @State private var loopSeconds = 12.0
     @FocusState private var typing: Bool
+    /// Which screen this copy of the notch is drawn on: only the live one opens, the others show the closed look
+    @Environment(\.notchDisplay) private var display
 
     private var planet: PlanetDef? {
         PlanetCatalog.planet(planetChoice.isEmpty ? store.avatarPlanet : planetChoice)
@@ -35,8 +37,9 @@ struct NotchbitView: View {
 
     var body: some View {
         _ = model.settingsRevision   // redraw as soon as a Notchbit setting changes
-        let level = model.level
-        return chrome(level)
+        let live = display == 0 || display == model.activeDisplay
+        let level = live ? model.level : .closed
+        return chrome(level, live: live)
                         .animation(.spring(response: 0.42 / max(0.3, speed), dampingFraction: 0.78), value: level)
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.leftWing)
             .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.rightWing)
@@ -52,18 +55,19 @@ struct NotchbitView: View {
     /// The black shape and what is in it.
     /// The shape grows and shrinks (animated); the content is laid out at its final size and just fades in once the shape has opened a little,
     /// and out before it closes. No clipping or masking is needed, which keeps the animation light.
-    private func chrome(_ level: NotchbitModel.Level) -> some View {
-        let size = model.size(level)
+    private func chrome(_ level: NotchbitModel.Level, live: Bool = true) -> some View {
+        let size = model.size(level, display: display)
+        let notch = model.notch(display)
         // What is showing is laid out at its own size at once; only when closing does the old (bigger) layout stay, so the content can fade out in place.
         // (Laying a small view out in the old big frame put it below the shrinking shape, on the desktop.)
-        let layout = model.size(level == .closed ? model.layoutLevel : level)
+        let layout = model.size(level == .closed ? (live ? model.layoutLevel : .closed) : level, display: display)
         let fade: AnyTransition = .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.12)),
                                               removal: .opacity.animation(.easeIn(duration: 0.08)))
         return ZStack(alignment: .top) {
             shaped(level).frame(width: size.width, height: size.height)
             VStack(spacing: 0) {
                 // the row with the planet follows the shape's edges while it grows, so the planet slides out smoothly with it
-                topRow(level).frame(width: size.width, height: model.notchH)
+                topRow(level).frame(width: size.width, height: notch.height)
                 // what is below is laid out at its final size and fades in
                 Group {
                     switch level {
@@ -73,7 +77,7 @@ struct NotchbitView: View {
                     case .full: full.transition(fade)
                     }
                 }
-                .frame(width: layout.width, height: max(0, layout.height - model.notchH), alignment: .top)
+                .frame(width: layout.width, height: max(0, layout.height - notch.height), alignment: .top)
             }
             .frame(width: max(size.width, layout.width), height: layout.height, alignment: .top)
             .overlay(alignment: .bottom) {
@@ -135,7 +139,7 @@ struct NotchbitView: View {
             }
             .padding(level == .closed ? .trailing : .leading, level == .closed ? 0 : 12)
             .frame(width: model.leftWing, alignment: level == .closed ? .trailing : .leading)
-            Spacer(minLength: model.notchW)
+            Spacer(minLength: model.notch(display).width)
             if level == .closed {
                 if model.hudInline, let h = model.hud {
                     hudBar(h).frame(width: model.rightWing, alignment: .trailing)
@@ -150,7 +154,7 @@ struct NotchbitView: View {
                 dateTag.padding(.trailing, 12)
             }
         }
-        .frame(height: model.notchH)
+        .frame(height: model.notch(display).height)
     }
 
     // MARK: Battery and lock (tiny, on the right of the notch)

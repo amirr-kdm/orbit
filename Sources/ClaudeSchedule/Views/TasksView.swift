@@ -50,6 +50,7 @@ struct TasksView: View {
     @State private var editing: TaskItem?
     @State private var newTodo: NewTodo?
     @AppStorage("tasks.noDateOpen") private var noDateOpen = true
+    @State private var board = BoardScroll()
 
     private var kind: CalendarKind { store.settings.primaryCalendar }
 
@@ -176,7 +177,7 @@ struct TasksView: View {
     }
 
     private func scheduleTodos(on day: Date) -> [ScheduleTodoRow] {
-        store.scheduleRows(on: day, kinds: [.todo]).filter(matches)
+        store.scheduleRows(on: day, kinds: [.todo], includeMoved: true).filter(matches)
     }
 
     private func tasks(on day: Date) -> [TaskItem] {
@@ -244,7 +245,7 @@ struct TasksView: View {
                         Text("No schedule to-dos on this day.").foregroundStyle(.secondary).font(.callout)
                     }
                     ForEach(rows) { row in
-                        ScheduleTaskRow(row: row)
+                        if row.isMovedAway { MovedAwayCard(row: row) } else { ScheduleTaskRow(row: row) }
                         if row.id != rows.last?.id { Divider() }
                     }
                 }
@@ -280,21 +281,48 @@ struct TasksView: View {
         let week = Cal.persian.dateInterval(of: .weekOfYear, for: anchor)!
         let days = Cal.persian.days(in: week)
 
+        let cols = days.map { ($0, scheduleTodos(on: $0), tasks(on: $0)) }
+        let accent = store.settings.template.style.accent
+        let kind = store.settings.primaryCalendar
+
         return VStack(spacing: 12) {
-            ScrollView {
+            ZStack(alignment: .top) {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        // room for the day headers, which float above and shrink as you scroll
+                        Color.clear.frame(height: DayHeader.fullHeight + 8)
+                        HStack(alignment: .top, spacing: 10) {
+                            ForEach(cols, id: \.0) { day, rows, tasksOfDay in
+                                DayColumn(day: day,
+                                          rows: rows,
+                                          tasks: tasksOfDay,
+                                          onAdd: { askNew($0, on: day) },
+                                          onEdit: { editing = $0 },
+                                          onOpenDay: { anchor = day; mode = .day })
+                            }
+                        }
+                    }
+                    .padding(.bottom, 4)
+                    .environment(\.weekOver, (days.last ?? Date()) < Cal.persian.startOfDay(for: Date()))
+                    .background(ScrollOffsetReader { off in
+                        // the headers shrink exactly as fast as the content scrolls: no jump, no layout change in the scroll view
+                        let p = min(1, max(0, off / (DayHeader.fullHeight - DayHeader.compactHeight)))
+                        if abs(p - board.progress) > 0.004 { board.progress = p }
+                    })
+                }
                 HStack(alignment: .top, spacing: 10) {
-                    ForEach(days, id: \.self) { day in
-                        DayColumn(day: day,
-                                  rows: scheduleTodos(on: day),
-                                  tasks: tasks(on: day),
-                                  onAdd: { askNew($0, on: day) },
-                                  onEdit: { editing = $0 },
-                                  onOpenDay: { anchor = day; mode = .day })
+                    ForEach(cols, id: \.0) { day, rows, tasksOfDay in
+                        let live = rows.filter { !$0.isMovedAway }
+                        let plan = dayStudyPlan(store, rows: rows, tasks: tasksOfDay, day: day)
+                        DayHeader(day: day, isToday: Cal.persian.isDateInToday(day), accent: accent, kind: kind,
+                                  total: live.count + tasksOfDay.count, done: live.filter(\.isDone).count + tasksOfDay.filter(\.isDone).count,
+                                  needTotal: plan.need, gotTotal: plan.got, leftTotal: max(0, plan.need - plan.got),
+                                  studied: store.studyTime(on: day), onOpen: { anchor = day; mode = .day })
+                            .frame(maxWidth: .infinity)
                     }
                 }
-                .padding(.bottom, 4)
-                .environment(\.weekOver, (days.last ?? Date()) < Cal.persian.startOfDay(for: Date()))
             }
+            .environment(board)
 
             LeftoversBar(days: days, scheduleTodos: { scheduleTodos(on: $0) }, tasks: { tasks(on: $0) }, onEdit: { editing = $0 })
 
@@ -446,35 +474,152 @@ struct DayColumn: View {
     @State private var newTitle = ""
     @State private var isTargeted = false
 
-    /// The study time of the day: what its to-dos need and how much of it is already studied (each to-do counts at most what it needs)
-    private var studyPlan: (need: Double, got: Double) {
-        var need = 0.0, got = 0.0
-        for r in rows where !r.isSkipped {
-            if let m = r.entry.minutes {
-                let n = Double(m * 60)
-                need += n; got += min(n, store.studiedSeconds(for: .schedule(r.entry.id), on: r.date))
+    private var addField: some View {
+            HStack(spacing: 4) {
+                Image(systemName: "plus").font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                TextField("Add", text: $newTitle)
+                    .textFieldStyle(.plain)
+                    .font(.callout)
+                    .onSubmit {
+                        let t = newTitle.trimmingCharacters(in: .whitespaces)
+                        guard !t.isEmpty else { return }
+                        onAdd(t)
+                        newTitle = ""
+                    }
             }
-        }
-        for t in tasks where !t.isSkipped {
-            if let m = t.needMinutes {
-                let n = Double(m * 60)
-                need += n; got += min(n, store.studiedSeconds(for: .task(t.id), on: day))
-            }
-        }
-        return (need, got)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
     }
 
     var body: some View {
-        let isToday = Cal.persian.isDateInToday(day)
-        let total = rows.count + tasks.count
-        let done = rows.filter(\.isDone).count + tasks.filter(\.isDone).count
         let accent = store.settings.template.style.accent
-        let kind = store.settings.primaryCalendar
-        let (needTotal, gotTotal) = studyPlan
-        let leftTotal = max(0, needTotal - gotTotal)
 
         VStack(alignment: .leading, spacing: 8) {
-            Button(action: onOpenDay) {
+            ForEach(rows) { r in
+                if r.isMovedAway { MovedAwayCard(row: r) } else { BoardScheduleCard(row: r) }
+            }
+            ForEach(tasks) { task in
+                BoardTaskCard(task: task) { onEdit(task) }
+            }
+            addField
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, minHeight: 420, alignment: .top)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(isTargeted ? accent.opacity(0.12) : Color(nsColor: .controlBackgroundColor).opacity(0.6))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(isTargeted ? accent : Color.primary.opacity(0.06), lineWidth: isTargeted ? 2 : 1)
+        )
+        .dropDestination(for: String.self) { items, _ in
+            DragPayload.drop(items, on: day, store: store)
+        } isTargeted: { isTargeted = $0 }
+        .contextMenu {
+            Button("Paste Here") { withAnimation { store.pasteAsTask(on: day) } }.disabled(!store.hasTodoClip)
+        }
+    }
+}
+
+
+/// The study time of a day: what its to-dos need and how much of it is already studied (each to-do counts at most what it needs)
+@MainActor func dayStudyPlan(_ store: AppStore, rows: [ScheduleTodoRow], tasks: [TaskItem], day: Date) -> (need: Double, got: Double) {
+    var need = 0.0, got = 0.0
+    for r in rows where !r.isSkipped {
+        if r.isMovedAway {
+            // moved to another day: what was studied here stays here; the rest is needed on the new day
+            let done = store.studiedSeconds(for: .schedule(r.entry.id), on: r.date)
+            need += done; got += done
+            continue
+        }
+        if let m = r.entry.minutes {
+            let n = Double(m * 60)
+            need += n; got += min(n, store.studiedSeconds(for: .schedule(r.entry.id), on: r.date))
+        }
+    }
+    for t in tasks where !t.isSkipped {
+        if let m = t.needMinutes {
+            let n = Double(m * 60)
+            need += n; got += min(n, store.studiedSeconds(for: .task(t.id), on: day))
+        }
+    }
+    return (need, got)
+}
+
+/// The top of a day column. A view of its own, so that switching between the big and the one-line form while scrolling
+/// only redraws the headers and not the whole board.
+struct DayHeader: View {
+    let day: Date
+    let isToday: Bool
+    let accent: Color
+    let kind: CalendarKind
+    let total: Int
+    let done: Int
+    let needTotal: Double
+    let gotTotal: Double
+    let leftTotal: Double
+    let studied: TimeInterval
+    let onOpen: () -> Void
+    @Environment(BoardScroll.self) private var board
+
+    /// Heights of the header: full (all details) and one line
+    static let fullHeight: CGFloat = 112
+    static let compactHeight: CGFloat = 36
+
+    var body: some View {
+        let p = board.progress
+        let h = Self.fullHeight - (Self.fullHeight - Self.compactHeight) * p
+        Button(action: onOpen) {
+            ZStack(alignment: .top) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(isToday ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Color.primary.opacity(0.05)))
+                }
+                // all the details, fading out as the header shrinks
+                fullContent
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .opacity(max(0, 1 - p * 1.8))
+                // the one-line form, fading in
+                compactContent
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .opacity(max(0, (p - 0.45) / 0.55))
+            }
+            .frame(height: h, alignment: .top)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Open this day")
+    }
+
+    private var compactContent: some View {
+                VStack(spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(Cal.weekdayShort[Cal.weekdayIndex(day)].uppercased()).font(.caption.weight(.heavy)).tracking(1).lineLimit(1).fixedSize()
+                            .foregroundStyle(isToday ? Color.white : (Cal.isFriday(day) ? Color.red : Color.secondary))
+                        Text(Fmt.date(day, "MMM d", kind)).font(.callout.weight(.bold)).foregroundStyle(isToday ? Color.white : Color.primary).lineLimit(1).fixedSize()
+                        Spacer(minLength: 2)
+                        Text(needTotal > 0 ? (leftTotal == 0 ? "✓" : Fmt.duration(leftTotal)) : (total > 0 ? "\(done)/\(total)" : ""))
+                            .font(.system(size: 10, weight: .bold)).monospacedDigit().lineLimit(1)
+                            .foregroundStyle(needTotal > 0 && leftTotal == 0 ? Color.green : (isToday ? Color.white.opacity(0.9) : Color.orange))
+                    }
+                    GeometryReader { geo in
+                        Capsule().fill((isToday ? Color.white : accent).opacity(0.2))
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(isToday ? Color.white : accent)
+                                    .frame(width: geo.size.width * (needTotal > 0 ? min(1, gotTotal / needTotal) : (total > 0 ? Double(done) / Double(total) : 0)))
+                            }
+                    }
+                    .frame(height: 3)
+                }
+    }
+
+    private var fullContent: some View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text(Cal.weekdayShort[Cal.weekdayIndex(day)].uppercased())
@@ -505,7 +650,7 @@ struct DayColumn: View {
                         }
                         .frame(height: 6)
                         .padding(.top, 4)
-                        Text("\(Fmt.duration(gotTotal)) of \(Fmt.duration(needTotal))")
+                        Text("\(Fmt.duration(max(gotTotal, studied))) of \(Fmt.duration(needTotal))")
                             .font(.system(size: 10, weight: .semibold)).monospacedDigit()
                             .foregroundStyle(isToday ? Color.white.opacity(0.9) : Color.secondary)
                         Text(leftTotal == 0 ? "All studied ✓" : "\(Fmt.duration(leftTotal)) left")
@@ -523,54 +668,6 @@ struct DayColumn: View {
                         .padding(.top, 3)
                     }
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(isToday ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Color.primary.opacity(0.05))))
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Open this day")
-
-            ForEach(rows) { BoardScheduleCard(row: $0) }
-            ForEach(tasks) { task in
-                BoardTaskCard(task: task) { onEdit(task) }
-            }
-
-            HStack(spacing: 4) {
-                Image(systemName: "plus").font(.caption.weight(.bold)).foregroundStyle(.secondary)
-                TextField("Add", text: $newTitle)
-                    .textFieldStyle(.plain)
-                    .font(.callout)
-                    .onSubmit {
-                        let t = newTitle.trimmingCharacters(in: .whitespaces)
-                        guard !t.isEmpty else { return }
-                        onAdd(t)
-                        newTitle = ""
-                    }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.1), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-
-            Spacer(minLength: 0)
-        }
-        .padding(8)
-        .frame(maxWidth: .infinity, minHeight: 420, alignment: .top)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(isTargeted ? accent.opacity(0.12) : Color(nsColor: .controlBackgroundColor).opacity(0.6))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(isTargeted ? accent : Color.primary.opacity(0.06), lineWidth: isTargeted ? 2 : 1)
-        )
-        .dropDestination(for: String.self) { items, _ in
-            DragPayload.drop(items, on: day, store: store)
-        } isTargeted: { isTargeted = $0 }
-        .contextMenu {
-            Button("Paste Here") { withAnimation { store.pasteAsTask(on: day) } }.disabled(!store.hasTodoClip)
-        }
     }
 }
 
@@ -643,7 +740,8 @@ struct BoardTaskCard: View {
                       if !timer.isActive { timer.studyNow(.task(task.id)) }
                       router.selection = .timer
                   },
-                  progress: task.needMinutes.map { (store.studiedSeconds(for: .task(task.id), on: Date()), $0) }) {
+                  progress: task.needMinutes.map { (store.studiedSeconds(for: .task(task.id), on: Date()), $0) },
+                  note: task.carryDay.map { ("Moved from " + Fmt.date($0, "EEE MMM d", store.settings.primaryCalendar), "arrow.uturn.left") }) {
             Text(task.title).strikethrough(task.isDone || task.isSkipped)
         } meta: {
             if task.hasTime, let d = task.dueDate { Label(Fmt.time(d), systemImage: "clock") }
@@ -667,6 +765,43 @@ struct BoardTaskCard: View {
     }
 }
 
+/// True while the week board is scrolled down: the day headers shrink to one line and stay on top
+/// How far the week board is scrolled, as 0 (top: big day headers) … 1 (one-line headers)
+@Observable final class BoardScroll { var progress: CGFloat = 0 }
+/// Tells how far the scroll view around it is scrolled (watches its AppKit clip view)
+private struct ScrollOffsetReader: NSViewRepresentable {
+    let onChange: (CGFloat) -> Void
+    func makeNSView(context: Context) -> NSView {
+        let v = Hook()
+        v.onAttach = { [weak v, weak c = context.coordinator] in if let v, let c { c.attach(to: v) } }
+        return v
+    }
+    /// Reports when it is placed in a window, which is when the scroll view around it can be found
+    final class Hook: NSView {
+        var onAttach: (() -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in self?.onAttach?() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.onAttach?() }
+        }
+    }
+    func updateNSView(_ nsView: NSView, context: Context) { context.coordinator.onChange = onChange; if context.coordinator.observed == nil { context.coordinator.attach(to: nsView) } }
+    func makeCoordinator() -> Coordinator { Coordinator(onChange) }
+    final class Coordinator: NSObject {
+        var onChange: (CGFloat) -> Void
+        weak var observed: NSClipView?
+        init(_ f: @escaping (CGFloat) -> Void) { onChange = f }
+        func attach(to v: NSView) {
+            guard observed == nil, let clip = v.enclosingScrollView?.contentView else { return }
+            observed = clip
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(changed), name: NSView.boundsDidChangeNotification, object: clip)
+        }
+        @objc func changed() { if let c = observed { onChange(c.bounds.origin.y) } }
+        deinit { NotificationCenter.default.removeObserver(self) }
+    }
+}
+
 /// Shared look of the week-board cards
 private struct WeekOverKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues { var weekOver: Bool { get { self[WeekOverKey.self] } set { self[WeekOverKey.self] = newValue } } }
@@ -685,6 +820,8 @@ struct BoardCard<Title: View, Meta: View>: View {
     var playHelp = "Study in the timer"
     var play: (() -> Void)?
     var progress: (studied: TimeInterval, needed: Int)? = nil
+    /// A line of its own under the details (e.g. "from Sat 7"), so it is never squeezed out
+    var note: (text: String, icon: String)? = nil
     @ViewBuilder var title: Title
     @ViewBuilder var meta: Meta
 
@@ -705,37 +842,43 @@ struct BoardCard<Title: View, Meta: View>: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                if let note { Label(note.text, systemImage: note.icon).font(.caption2.weight(.bold)).foregroundStyle(.orange).lineLimit(2) }
                 if let progress { NeedProgress(studied: progress.studied, needed: progress.needed) }
                 if missed { Label("Not done", systemImage: "xmark.circle.fill").font(.caption2.weight(.bold)).foregroundStyle(.red) }
             }
             Spacer(minLength: 0)
-            if hovering, let edit {
-                Button(action: edit) { Image(systemName: "pencil.circle") .font(.title3) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("Edit")
-            }
-            if hovering, let play {
-                Button(action: play) { Image(systemName: "play.circle.fill").font(.title3) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                    .help(playHelp)
-            }
         }
         .padding(.vertical, 7)
         .padding(.horizontal, 8)
+        // (no blurred shadow and no whole-card opacity: with fifty cards on the board both are redrawn off-screen at every scroll step)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(missed ? Color.red.opacity(0.16) : Color(nsColor: .controlBackgroundColor))
-                .shadow(color: .black.opacity(hovering ? 0.12 : 0.05), radius: hovering ? 5 : 2, y: 1)
+                .fill(missed ? Color.red.opacity(0.16) : Color(nsColor: .controlBackgroundColor).opacity(isDone || isSkipped ? 0.7 : 1))
         )
-        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.red.opacity(missed ? 0.5 : 0), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(missed ? Color.red.opacity(0.5) : Color.primary.opacity(hovering ? 0.16 : 0.07), lineWidth: 1))
         .overlay(alignment: .leading) {
             UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 9)
-                .fill(missed ? Color.red : color)
+                .fill((missed ? Color.red : color).opacity(isDone || isSkipped ? 0.7 : 1))
                 .frame(width: 4)
         }
-        .opacity(isDone || isSkipped ? 0.7 : 1)
+        // edit / play float over the card's corner, so showing them never re-wraps the text
+        .overlay(alignment: .topTrailing) {
+            if hovering, edit != nil || play != nil {
+                HStack(spacing: 4) {
+                    if let edit {
+                        Button(action: edit) { Image(systemName: "pencil.circle") .font(.title3) }
+                            .buttonStyle(.plain).foregroundStyle(.secondary).help("Edit")
+                    }
+                    if let play {
+                        Button(action: play) { Image(systemName: "play.circle.fill").font(.title3) }
+                            .buttonStyle(.plain).foregroundStyle(Color.accentColor).help(playHelp)
+                    }
+                }
+                .padding(3)
+                .background(Capsule().fill(Color(nsColor: .controlBackgroundColor)))
+                .padding(4)
+            }
+        }
         .contentShape(Rectangle())
     }
 }
@@ -1300,5 +1443,35 @@ struct NewTodoSheet: View {
             store.normalizeSchedule()
         }
         dismiss()
+    }
+}
+
+
+/// A weekly to-do that was moved to another day: it stays on its own day with a mark, and the time studied here stays here
+struct MovedAwayCard: View {
+    let row: ScheduleTodoRow
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        let e = row.entry
+        let studied = store.studiedSeconds(for: .schedule(e.id), on: row.date)
+        let kind = store.settings.primaryCalendar
+        HStack(alignment: .top, spacing: 7) {
+            Image(systemName: "arrow.uturn.right.circle.fill").foregroundStyle(.orange).padding(.top, 1)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(e.title).font(.callout.weight(.medium)).foregroundStyle(.secondary).lineLimit(3)
+                Label(row.movedTo.map { "Moved to " + Fmt.date($0, "EEE MMM d", kind) } ?? "Moved (no day)", systemImage: "arrow.right")
+                    .font(.caption2.weight(.bold)).foregroundStyle(.orange)
+                Text(studied >= 60 ? "\(Int(studied / 60))m studied here" : "nothing studied here").font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.orange.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .help("This session was moved to another day. Right-click to bring it back here.")
+        .contextMenu {
+            Button("Bring it back to this day") { if let t = store.movedTask(e.id, on: row.date) { withAnimation { store.moveTask(t.id, to: row.date) } } }
+        }
     }
 }

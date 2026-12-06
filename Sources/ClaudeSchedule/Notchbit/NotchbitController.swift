@@ -14,6 +14,8 @@ final class NotchbitModel {
     }
 
     var level: Level = .closed
+    /// Which screen's notch is the live one (opens, takes the pointer). The notches on the other screens show only the closed look.
+    var activeDisplay: CGDirectDisplayID = 0
     /// The size the content is laid out at. It follows `level` at once when opening and only after the shape has shrunk when closing,
     /// so the content never gets squeezed while the shape grows or shrinks.
     var layoutLevel: Level = .closed
@@ -25,6 +27,9 @@ final class NotchbitModel {
     /// The real notch (or a pretend one on a Mac without a notch)
     var notchW: CGFloat = 190
     var notchH: CGFloat = 32
+    /// Screens without a notch (a monitor): a small gap in the middle and the height of that screen's menu bar, so the pill hugs the planet and the clock
+    var compactDisplays: [CGDirectDisplayID: CGSize] = [:]
+    func notch(_ d: CGDirectDisplayID) -> CGSize { compactDisplays[d] ?? CGSize(width: notchW, height: notchH) }
 
     /// Bumped when a Notchbit setting changes, so the notch redraws at once (its own copy of the settings can lag behind)
     var settingsRevision = 0
@@ -120,28 +125,37 @@ final class NotchbitModel {
     var badgeShown: Bool { !screenLocked && Self.flag("notchbit.leitner", false) && LeitnerStore.shared.totalDue > 0 }
 
     /// The black wings on each side of the notch while it is closed
-    private var leftNeed: CGFloat { screenLocked ? Self.planetSize + 12 : hudInline ? max(Self.planetSize + 12, 52) : Self.planetSize + 12 + (badgeShown ? 26 : 0) }
+    private var leftNeed: CGFloat { screenLocked ? Self.planetSize + 12 : hudInline ? max(Self.planetSize + 12, 52) : Self.planetSize + 2 + (badgeShown ? 26 : 0) }
     /// While music plays the right side shows headphones instead of the timer
     var musicShown: Bool { NowPlaying.shared.isActive }
-    private var rightNeed: CGFloat { hudInline ? 122 : (batteryShown ? 66 : (lockShown ? 36 : (musicShown ? 42 : (timerShown ? 80 : 0)))) }
+    private var rightNeed: CGFloat { hudInline ? 122 : (batteryShown ? 66 : (lockShown ? 36 : (musicShown ? 38 : (timerShown ? 54 : 0)))) }
     /// Both sides of the notch are always the same width, so the shape stays centred on the real notch
     var leftWing: CGFloat { max(leftNeed, rightNeed) }
     var rightWing: CGFloat { max(leftNeed, rightNeed) }
 
-    func size(_ l: Level) -> CGSize {
+    func size(_ l: Level, display d: CGDirectDisplayID = 0) -> CGSize {
+        let n = notch(d)
         switch l {
-        case .closed: CGSize(width: notchW + leftWing + rightWing, height: notchH + (hudDropShown ? (hud?.kind == .keyboard || hud?.kind == .song ? 26 : 29) : 0))
-        case .peek: CGSize(width: max(336, notchW + 150), height: notchH + 60)
-        case .full: CGSize(width: 372, height: notchH + (tab == .timer ? 160 : (tab == .tasks ? 176 : 120)))
+        case .closed: return CGSize(width: n.width + leftWing + rightWing, height: n.height + (hudDropShown ? (hud?.kind == .keyboard || hud?.kind == .song ? 26 : 29) : 0))
+        case .peek: return CGSize(width: max(336, n.width + 150), height: n.height + 60)
+        case .full: return CGSize(width: 372, height: n.height + (tab == .timer ? 160 : (tab == .tasks ? 176 : 120)))
         }
     }
 
     /// Where the black shape is on the screen (screen coordinates, origin bottom-left)
     func rect(_ l: Level, on screen: NSScreen) -> NSRect {
-        let s = size(l)
+        let s = size(l, display: screen.displayID)
         let offset: CGFloat = 0
         return NSRect(x: screen.frame.midX + offset - s.width / 2, y: screen.frame.maxY - s.height, width: s.width, height: s.height)
     }
+}
+
+/// The screen a notch view is drawn on
+private struct NotchDisplayKey: EnvironmentKey { static let defaultValue: CGDirectDisplayID = 0 }
+extension EnvironmentValues { var notchDisplay: CGDirectDisplayID { get { self[NotchDisplayKey.self] } set { self[NotchDisplayKey.self] = newValue } } }
+
+extension NSScreen {
+    var displayID: CGDirectDisplayID { (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0 }
 }
 
 private final class NotchPanel: NSPanel {
@@ -156,7 +170,9 @@ final class NotchbitController {
     static let shared = NotchbitController()
 
     private let model = NotchbitModel.shared
-    private var panel: NotchPanel?
+    private var panels: [CGDirectDisplayID: NotchPanel] = [:]
+    /// The live notch's window (the one on the screen the pointer last used it on)
+    private var panel: NotchPanel? { panels[model.activeDisplay] ?? panels.values.first }
     private var monitors: [Any] = []
     private var poll: Timer?
     private var openWork: DispatchWorkItem?
@@ -179,12 +195,17 @@ final class NotchbitController {
 
     /// Looked up once (and again when the screens change): asking macOS for the screen list 25 times a second is wasteful
     private var cachedScreen: NSScreen?
-    private var screen: NSScreen {
+    /// The screen with the real notch (or the main screen on a Mac without one)
+    private var notchScreen: NSScreen {
         if let cachedScreen { return cachedScreen }
         let s = NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens[0]
         cachedScreen = s
         return s
     }
+    /// The screen of the live notch
+    private var screen: NSScreen { NSScreen.screens.first { $0.displayID == model.activeDisplay } ?? notchScreen }
+    /// Also draw the notch on other screens (a monitor), as a black pill at the top centre
+    private var otherScreens: Bool { flag("notchbit.externalScreens") }
     private var lastMouse = NSPoint(x: -1, y: -1)
 
     /// Opens the Notchbit page in the Orbit window (set by the app)
@@ -211,9 +232,16 @@ final class NotchbitController {
             MainActor.assumeIsolated { NotchbitController.shared.refresh(); NotchbitController.shared.settingsMayHaveChanged(); NowPlayingBridge.shared.sync() }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { NotchbitController.shared.measure(); NotchbitController.shared.applyFrame() }
+            MainActor.assumeIsolated { NotchbitController.shared.measure(); NotchbitController.shared.syncPanels() }
         }
-        let host = NSHostingView(rootView: NotchbitView().environment(store).environment(timer))
+        model.activeDisplay = notchScreen.displayID
+        syncPanels()
+        refresh()
+    }
+
+    private func makePanel(for screen: NSScreen) -> NotchPanel? {
+        guard let store, let timer else { return nil }
+        let host = NSHostingView(rootView: NotchbitView().environment(store).environment(timer).environment(\.notchDisplay, screen.displayID))
         host.sizingOptions = []
         let p = NotchPanel(contentRect: NSRect(x: 0, y: 0, width: 300, height: 60), styleMask: [.borderless, .nonactivatingPanel],
                            backing: .buffered, defer: false)
@@ -229,8 +257,20 @@ final class NotchbitController {
         p.acceptsMouseMovedEvents = true
         p.becomesKeyOnlyIfNeeded = true
         p.ignoresMouseEvents = true
-        panel = p
-        refresh()
+        return p
+    }
+
+    /// One notch window per screen (the real notch, and a pretend one on each other screen)
+    func syncPanels() {
+        guard configured else { return }
+        let wanted = NSScreen.screens.filter { $0.displayID == notchScreen.displayID || otherScreens }
+        let ids = Set(wanted.map(\.displayID))
+        for (id, p) in panels where !ids.contains(id) { p.orderOut(nil); panels[id] = nil }
+        for sc in wanted where panels[sc.displayID] == nil {
+            if let p = makePanel(for: sc) { panels[sc.displayID] = p; if wasEnabled == true { p.orderFrontRegardless() } }
+        }
+        if panels[model.activeDisplay] == nil { model.activeDisplay = notchScreen.displayID; model.level = .closed; model.layoutLevel = .closed }
+        applyFrame()
     }
 
     private var lastSettings = ""
@@ -267,8 +307,8 @@ final class NotchbitController {
         wasEnabled = on
         if on {
             measure()
-            applyFrame()
-            panel?.orderFrontRegardless()
+            syncPanels()
+            panels.values.forEach { $0.orderFrontRegardless() }
             attachLockScreen(tries: 8)
             SystemHUD.shared.start()
             // The pointer is checked on a light timer: mouse-moved events are not delivered while Orbit itself is in front
@@ -300,7 +340,7 @@ final class NotchbitController {
             monitors.forEach { NSEvent.removeMonitor($0) }
             monitors = []
             model.level = .closed
-            panel?.orderOut(nil)
+            panels.values.forEach { $0.orderOut(nil) }
         }
     }
 
@@ -308,7 +348,10 @@ final class NotchbitController {
 
     func measure() {
         cachedScreen = nil
-        let s = screen
+        let s = notchScreen
+        model.compactDisplays = Dictionary(uniqueKeysWithValues: NSScreen.screens.filter { $0.displayID != s.displayID }.map {
+            ($0.displayID, CGSize(width: 2, height: max(22, $0.frame.maxY - $0.visibleFrame.maxY)))
+        })
         let h = s.safeAreaInsets.top
         if h > 0 {
             let left = s.auxiliaryTopLeftArea?.width ?? 0, right = s.auxiliaryTopRightArea?.width ?? 0
@@ -322,26 +365,30 @@ final class NotchbitController {
     }
 
     /// The panel is only as big as what is showing (the rest of the screen stays clickable)
-    private func panelFrame(for level: NotchbitModel.Level, minHeight: CGFloat = 0) -> NSRect {
-        let s = screen
-        var size = model.size(level)
+    private func panelFrame(for level: NotchbitModel.Level, minHeight: CGFloat = 0, on screen: NSScreen? = nil) -> NSRect {
+        let s = screen ?? self.screen
+        var size = model.size(level, display: s.displayID)
         let pad: CGFloat = 16
         if level == .closed {
             // room for a big music picture (it may reach beyond the notch); this window ignores the mouse while closed
             let wing = max(model.leftWing, model.rightWing, 90) + 120
-            size = CGSize(width: model.notchW + 2 * wing, height: model.notchH + 90)
+            let n = model.notch(s.displayID)
+            size = CGSize(width: n.width + 2 * wing, height: n.height + 90)
         }
         let w = size.width + 2 * pad, h = max(size.height, minHeight) + pad
         return NSRect(x: s.frame.midX - w / 2, y: s.frame.maxY - h, width: w, height: h)
     }
 
     func applyFrame() {
-        guard let p = panel else { return }
-        p.setFrame(panelFrame(for: model.level), display: true)
+        for (id, p) in panels {
+            guard let sc = NSScreen.screens.first(where: { $0.displayID == id }) else { continue }
+            // the live notch has the size of what is showing; the others stay closed
+            p.setFrame(panelFrame(for: id == model.activeDisplay ? model.level : .closed, on: sc), display: true)
+        }
     }
 
-    private func zone(_ level: NotchbitModel.Level) -> NSRect {
-        let r = model.rect(level, on: screen)
+    private func zone(_ level: NotchbitModel.Level, on sc: NSScreen? = nil) -> NSRect {
+        let r = model.rect(level, on: sc ?? screen)
         return level == .closed ? NSRect(x: r.minX - 3, y: r.minY - 3, width: r.width + 6, height: r.height + 12)
                                 : NSRect(x: r.minX - 10, y: r.minY - 12, width: r.width + 20, height: r.height + 24)
     }
@@ -439,6 +486,11 @@ final class NotchbitController {
         // nothing to do while the pointer stands still (pending opens / closes run on their own timers)
         if loc == lastMouse { return }
         lastMouse = loc
+        if model.level == .closed, panels.count > 1, !zone(.closed).contains(loc),
+           let other = panels.keys.compactMap({ id in NSScreen.screens.first { $0.displayID == id } }).first(where: { zone(.closed, on: $0).contains(loc) }) {
+            // the pointer reached the notch of another screen: that one becomes the live notch
+            model.activeDisplay = other.displayID
+        }
         if model.level == .closed {
             if zone(.closed).contains(loc) {
                 guard flag("notchbit.hover"), !suppress, openWork?.isCancelled ?? true else { return }

@@ -162,6 +162,15 @@ final class LeitnerStore {
     }
 
     var totalDue: Int { boxes.reduce(0) { $0 + due(in: $1.name).count } }
+
+    /// Boxes whose due words are left out of the number next to "Leitner Box" in the sidebar
+    var badgeHidden: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "leitner.badgeHidden") ?? []) {
+        didSet { UserDefaults.standard.set(Array(badgeHidden), forKey: "leitner.badgeHidden") }
+    }
+    /// What the sidebar shows: the due words of the boxes that count
+    var badgeDue: Int { boxes.filter { !badgeHidden.contains($0.name) }.reduce(0) { $0 + due(in: $1.name).count } }
+    func countsInBadge(_ name: String) -> Bool { !badgeHidden.contains(name) }
+    func setCountsInBadge(_ names: [String], _ on: Bool) { for n in names { if on { badgeHidden.remove(n) } else { badgeHidden.insert(n) } } }
     var reviewedToday: Int { log.filter { $0.date == Self.today }.count }
     func reviewedPerDay() -> [String: Int] { Dictionary(log.map { ($0.date, 1) }, uniquingKeysWith: +) }
 

@@ -339,6 +339,7 @@ struct ApplyProfessorsTab: View {
     let programID: UUID
     @Environment(AppStore.self) private var store
     @State private var openProf: UUID?
+    @State private var openOwner: UUID?
 
     var body: some View {
         let p = store.applyProgram(programID) ?? ApplyProgram()
@@ -351,19 +352,21 @@ struct ApplyProfessorsTab: View {
                 Spacer()
                 Button { add() } label: { Label("Add professor", systemImage: "plus") }.buttonStyle(.borderedProminent).tint(ap)
             }
-            ProfessorList(items: p.professors.map { (p, $0) }) { _, prof in openProf = prof }
+            ProfessorList(items: store.universityProfessors(of: p)) { owner, prof in openOwner = owner; openProf = prof }
         }
         .padding(24)
-        .sheet(item: Binding(get: { openProf.map { Ref(id: $0) } }, set: { openProf = $0?.id })) { ProfessorSheet(programID: programID, profID: $0.id) }
+        .sheet(item: Binding(get: { openProf.map { Ref(id: $0) } }, set: { openProf = $0?.id })) { ProfessorSheet(programID: openOwner ?? programID, profID: $0.id) }
     }
 
     private struct Ref: Identifiable { let id: UUID }
 
     private func summary(_ p: ApplyProgram) -> String {
-        if p.professors.isEmpty { return "Keep the professors you might work with: their research, emails, and whether they take students." }
-        let sent = p.professors.filter { $0.contact != .notYet }.count
-        let good = p.professors.filter { $0.contact == .positive }.count
-        return "\(p.professors.count) professor\(p.professors.count == 1 ? "" : "s") · \(sent) contacted · \(good) positive"
+        let list = store.universityProfessors(of: p).map(\.prof)
+        if list.isEmpty { return "Keep the professors you might work with: their research, emails, and whether they take students." }
+        let sent = list.filter { $0.contact != .notYet }.count
+        let good = list.filter { $0.contact == .positive }.count
+        let shared = store.siblings(of: p).count > 1 ? " · shared by all programs of this university" : ""
+        return "\(list.count) professor\(list.count == 1 ? "" : "s") · \(sent) contacted · \(good) positive" + shared
     }
 
     private func add() {
@@ -371,6 +374,7 @@ struct ApplyProfessorsTab: View {
         let f = ApplyProfessor()
         p.professors.append(f)
         store.upsertApply(p)
+        openOwner = programID
         openProf = f.id
     }
 }

@@ -13,7 +13,7 @@ struct StreakInfo: Equatable {
     static let freezesPerMonth = 3
 
     /// `studied(day)` says whether any study happened that day
-    static func compute(today: Date = Date(), studied: (Date) -> Bool) -> StreakInfo {
+    static func compute(today: Date = Date(), protected: Set<Date> = [], studied: (Date) -> Bool) -> StreakInfo {
         let cal = Cal.persian
         func monthKey(_ d: Date) -> Int { let c = cal.dateComponents([.year, .month], from: d); return (c.year ?? 0) * 100 + (c.month ?? 0) }
         var day = cal.startOfDay(for: today)
@@ -28,6 +28,8 @@ struct StreakInfo: Equatable {
                 days += 1
                 frozen += pending
                 pending = []
+            } else if protected.contains(day) {
+                // a protected day (Orbit could not be used): it neither breaks the streak nor uses a freeze
             } else {
                 let k = monthKey(day)
                 guard (used[k] ?? 0) < freezesPerMonth else { break }
@@ -45,7 +47,13 @@ struct StreakInfo: Equatable {
 }
 
 extension AppStore {
-    var streakInfo: StreakInfo { StreakInfo.compute { rewardTime(on: $0) > 0 } }
+    /// Days (as "yyyy-MM-dd") that never break the streak or use a freeze, e.g. when Orbit was not working: UserDefaults "streak.protectedDays"
+    var protectedStreakDays: Set<Date> {
+        let f = DateFormatter(); f.calendar = Cal.gregorian; f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"
+        let list = UserDefaults.standard.stringArray(forKey: "streak.protectedDays") ?? []
+        return Set(list.compactMap { f.date(from: $0) }.map { Cal.persian.startOfDay(for: $0) })
+    }
+    var streakInfo: StreakInfo { StreakInfo.compute(protected: protectedStreakDays) { rewardTime(on: $0) > 0 } }
 }
 
 /// The streak lightning bolt (Resources/streak.png)

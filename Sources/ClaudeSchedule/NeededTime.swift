@@ -48,7 +48,7 @@ struct NeedProgress: View {
                 }
             }
             .frame(height: 5)
-            Text(over ? "\(Int(studied / 60))/\(needed)m  +\(Int((studied - total) / 60))m" : "\(Int(studied / 60))/\(needed)m")
+            Text(over ? "\(Int((studied / 60).rounded()))/\(needed)m  +\(Int(((studied - total) / 60).rounded()))m" : "\(Int((studied / 60).rounded()))/\(needed)m")
                 .font(.system(size: 9, weight: .semibold)).monospacedDigit()
                 .foregroundStyle(over ? Color.orange : (studied >= total ? Color.green : Color.secondary)).fixedSize()
         }

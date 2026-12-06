@@ -313,25 +313,42 @@ struct LeitnerSpellingPage: View {
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Practise the spelling of").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) {
-                                ForEach(leitner.boxes) { b in
-                                    let on = current == b.name
-                                    let due = leitner.spellingCards(in: b.name, .spellingDue).count
-                                    Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { picked = b.name } } label: {
-                                        HStack(spacing: 8) {
-                                            Text(b.name).fontWeight(.semibold)
-                                            if due > 0 { Text("\(due)").font(.caption2.weight(.heavy)).padding(.horizontal, 7).padding(.vertical, 1).background(Capsule().fill(.white.opacity(on ? 0.3 : 0.9))).foregroundStyle(on ? .white : Color(hex: "#0891B2")) }
-                                        }
-                                        .padding(.horizontal, 16).padding(.vertical, 10)
-                                        .foregroundStyle(on ? .white : .primary)
-                                        .background(Capsule().fill(on ? AnyShapeStyle(LeitnerLook.gradient(b.name)) : AnyShapeStyle(Color(nsColor: .controlBackgroundColor))))
-                                        .shadow(color: .black.opacity(on ? 0.25 : 0.06), radius: on ? 10 : 4, y: 3)
-                                    }
-                                    .buttonStyle(.plain)
+                        // the boxes first, then the folders (topics); picking a folder shows its boxes in a second row
+                        let loose = leitner.boxes.filter { LeitnerStore.parts($0.name).topic == nil }
+                        let topics = Array(Set(leitner.boxes.compactMap { LeitnerStore.parts($0.name).topic })).sorted()
+                        let currentTopic = current.flatMap { LeitnerStore.parts($0).topic }
+                        if !loose.isEmpty {
+                            Text("BOXES").font(.caption2.weight(.heavy)).foregroundStyle(.tertiary)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 10) {
+                                    ForEach(loose) { b in chip(b.name, title: b.name, due: dueCount([b]), on: current == b.name, folder: false) { picked = b.name } }
                                 }
+                                .padding(.vertical, 6).padding(.horizontal, 2)
                             }
-                            .padding(.vertical, 6).padding(.horizontal, 2)
+                        }
+                        if !topics.isEmpty {
+                            Text("FOLDERS").font(.caption2.weight(.heavy)).foregroundStyle(.tertiary).padding(.top, 4)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 10) {
+                                    ForEach(topics, id: \.self) { t in
+                                        let kids = leitner.boxes.filter { LeitnerStore.parts($0.name).topic == t }
+                                        chip(t, title: t, due: dueCount(kids), on: currentTopic == t, folder: true) {
+                                            if currentTopic != t, let first = kids.first { picked = first.name }
+                                        }
+                                    }
+                                }
+                                .padding(.vertical, 6).padding(.horizontal, 2)
+                            }
+                        }
+                        if let t = currentTopic {
+                            let kids = leitner.boxes.filter { LeitnerStore.parts($0.name).topic == t }
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "arrow.turn.down.right").foregroundStyle(.tertiary)
+                                    ForEach(kids) { b in chip(b.name, title: LeitnerStore.parts(b.name).title, due: dueCount([b]), on: current == b.name, folder: false, small: true) { picked = b.name } }
+                                }
+                                .padding(.vertical, 4).padding(.horizontal, 2)
+                            }
                         }
                     }
                     if let name = current { LeitnerSpelling(box: name).id(name) }
@@ -340,5 +357,24 @@ struct LeitnerSpellingPage: View {
             .padding(24)
         }
         .navigationTitle("Spelling")
+    }
+
+    private func dueCount(_ boxes: [LeitnerBox]) -> Int { boxes.reduce(0) { $0 + leitner.spellingCards(in: $1.name, .spellingDue).count } }
+
+    private func chip(_ key: String, title: String, due: Int, on: Bool, folder: Bool, small: Bool = false, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { action() } } label: {
+            HStack(spacing: 8) {
+                if folder { Image(systemName: on ? "folder.fill" : "folder") }
+                Text(title).fontWeight(.semibold).lineLimit(1)
+                if due > 0 { Text("\(due)").font(.caption2.weight(.heavy)).padding(.horizontal, 7).padding(.vertical, 1).background(Capsule().fill(.white.opacity(on ? 0.3 : 0.9))).foregroundStyle(on ? .white : Color(hex: "#0891B2")) }
+            }
+            .font(small ? .callout : .body)
+            .padding(.horizontal, small ? 13 : 16).padding(.vertical, small ? 7 : 10)
+            .foregroundStyle(on ? .white : .primary)
+            .background(Capsule().fill(on ? AnyShapeStyle(LeitnerLook.gradient(key)) : AnyShapeStyle(Color(nsColor: .controlBackgroundColor))))
+            .shadow(color: .black.opacity(on ? 0.25 : 0.06), radius: on ? 10 : 4, y: 3)
+        }
+        .buttonStyle(.plain)
+        .help(title)
     }
 }

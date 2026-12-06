@@ -6,8 +6,9 @@ import Foundation
 
 enum SyncDoc {
     static let collections = ["tasks", "categories", "sessions", "countdowns", "schedule", "timeSlots", "scheduleDone", "scheduleMoved", "scheduleSkipped",
-                              "leitnerBoxes", "leitnerCards", "leitnerLog"]
-    static let scalars = ["pomodoroMinutes", "breakMinutes", "dailyGoalMinutes", "evenWeekAnchor", "leitnerDailyGoal"]
+                              "leitnerBoxes", "leitnerCards", "leitnerLog",
+                              "checkGroups", "applyPrograms", "ieltsTests", "ieltsCategories"]
+    static let scalars = ["pomodoroMinutes", "breakMinutes", "dailyGoalMinutes", "evenWeekAnchor", "leitnerDailyGoal", "ieltsTargets"]
 
     private static func canonical(_ o: Any) -> String {
         guard JSONSerialization.isValidJSONObject(["v": o]),
@@ -136,6 +137,13 @@ final class SyncEngine {
                 let base = (UserDefaults.standard.string(forKey: baseKey)?.data(using: .utf8))
                     .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
                 let merged = SyncDoc.merge(base: base, local: local, remote: remote)
+                // safety: a sync must never wipe a list that has a lot in it
+                if let bad = SyncDoc.collections.first(where: { n in
+                    let l = (local[n] as? [Any])?.count ?? 0, m = (merged[n] as? [Any])?.count ?? 0
+                    return l >= 8 && m * 2 < l
+                }) {
+                    throw SyncError(message: "Sync stopped: it would remove most of your \(bad). Nothing was changed.")
+                }
                 if !SyncDoc.same(merged, local) { apply(merged) }
                 if !SyncDoc.same(merged, remote) { try await SyncClient().put(code: code, doc: merged) }
                 if let d = try? JSONSerialization.data(withJSONObject: merged, options: [.sortedKeys]) {

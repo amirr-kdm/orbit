@@ -19,6 +19,7 @@ enum PageSheet {
             ("apply-detail-profs", AnyView(first.map { AnyView(ApplyDetailView(id: $0) {}) } ?? AnyView(EmptyView()))),
             ("ielts", AnyView(IELTSView())),
             ("ielts-report", AnyView(IELTSView())),
+            ("checklist", AnyView(ChecklistView(search: "").padding(20))),
         ]
         // (this tool runs in its own defaults domain: the app's saved choices are not touched)
         let listPages: [(String, AnyView)] = [("apply-programs-list", AnyView(ApplyView())), ("apply-professors-list", AnyView(ApplyView()))]
@@ -27,6 +28,7 @@ enum PageSheet {
                 router.applyTab = name.contains("professors") ? 1 : (name.contains("deadlines") ? 2 : (name.contains("overview") ? 3 : 0))
                 router.applySection = name == "apply-detail-profs" ? 1 : 0
                 router.ieltsTab = name == "ielts-report" ? 1 : 0
+                UserDefaults.standard.set("exams", forKey: "checklist.section")
                 UserDefaults.standard.set(name.hasSuffix("-list") ? "list" : "grid", forKey: "apply.view")
                 UserDefaults.standard.set(name.hasSuffix("-list") ? "list" : "grid", forKey: "apply.profView")
                 let content = view.environment(store).environment(router)

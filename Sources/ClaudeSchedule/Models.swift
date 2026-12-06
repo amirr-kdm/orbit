@@ -44,6 +44,9 @@ struct TaskItem: Identifiable, Codable, Hashable {
     var completedAt: Date?
     /// Made for a Fight Club monster: only study in this task's subject shoots at it
     var bossID: UUID?
+    /// A weekly to-do moved from another day: the time already studied on that day still counts here
+    var carryEntryID: UUID?
+    var carryDay: Date?
 }
 
 // MARK: - Weekly schedule
@@ -269,6 +272,8 @@ extension TaskItem {
         estimatedMinutes = try c.decodeIfPresent(Int.self, forKey: .estimatedMinutes) ?? 30
         needMinutes = try c.decodeIfPresent(Int.self, forKey: .needMinutes)
         bossID = try c.decodeIfPresent(UUID.self, forKey: .bossID)
+        carryEntryID = try c.decodeIfPresent(UUID.self, forKey: .carryEntryID)
+        carryDay = try c.decodeIfPresent(Date.self, forKey: .carryDay)
         isDone = try c.decodeIfPresent(Bool.self, forKey: .isDone) ?? false
         isSkipped = try c.decodeIfPresent(Bool.self, forKey: .isSkipped) ?? false
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()

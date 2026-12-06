@@ -314,6 +314,44 @@ struct SettingsView: View {
     }
 }
 
+/// The little picture of a template. It only redraws when the template or font changes: the sidebar timer ticks every second and used to
+/// make all these glowing, blurred previews repaint again and again (high CPU, growing memory, and after a few theme changes the app stopped updating).
+struct TemplatePreview: View, Equatable {
+    let template: ScheduleTemplate
+    let font: FontChoice
+
+    private static let samples: [[(String, String?)?]] = [
+        [("Math", "#4DABF7"), nil, ("Gym", "#FF6B6B"), ("Read", "#FFD43B")],
+        [nil, ("Physics", "#FFA94D"), nil, ("TOEFL", "#7C6CF2")],
+        [("Signals", "#69DB7C"), nil, ("Work", nil), nil],
+    ]
+
+    var body: some View {
+        let style = template.style
+        ZStack {
+            AmbientBackground(style: style)
+            Grid(horizontalSpacing: max(2, style.spacing / 2), verticalSpacing: max(2, style.spacing / 2)) {
+                ForEach(0..<3, id: \.self) { row in
+                    GridRow {
+                        ForEach(0..<4, id: \.self) { col in
+                            let sample = Self.samples[row][col]
+                            ScheduleCellView(
+                                entry: sample.map { ScheduleEntry(weekday: row, slotID: UUID(), text: $0.0, kind: .fixed) },
+                                colorHex: nil, template: template, font: font, fontSize: 9,   // the theme's own cell colour, so each card shows its look
+                                isTodayRow: row == 1, minHeight: 22, showBadge: false)
+                        }
+                    }
+                }
+            }
+            .padding(8)
+        }
+        .frame(height: 104)
+        .drawingGroup()
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .allowsHitTesting(false)
+    }
+}
+
 /// A clickable preview of a design template
 struct TemplateCard: View {
     let template: ScheduleTemplate
@@ -331,27 +369,7 @@ struct TemplateCard: View {
         let style = template.style
         Button(action: onSelect) {
             VStack(alignment: .leading, spacing: 8) {
-                ZStack {
-                    AmbientBackground(style: style)
-                    Grid(horizontalSpacing: max(2, style.spacing / 2), verticalSpacing: max(2, style.spacing / 2)) {
-                        ForEach(0..<3, id: \.self) { row in
-                            GridRow {
-                                ForEach(0..<4, id: \.self) { col in
-                                    let sample = Self.samples[row][col]
-                                    ScheduleCellView(
-                                        entry: sample.map { ScheduleEntry(weekday: row, slotID: UUID(), text: $0.0, kind: .fixed) },
-                                        colorHex: nil, template: template, font: font, fontSize: 9,   // the theme's own cell colour, so each card shows its look
-                                        isTodayRow: row == 1, minHeight: 22, showBadge: false)
-                                }
-                            }
-                        }
-                    }
-                    .padding(8)
-                }
-                .frame(height: 104)
-                .drawingGroup()   // painted once as a picture: the glowing sample cells are costly to redraw while scrolling
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .allowsHitTesting(false)
+                TemplatePreview(template: template, font: font).equatable()
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
