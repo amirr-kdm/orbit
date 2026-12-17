@@ -66,7 +66,7 @@ struct AnytimeBox: View {
                 .buttonStyle(.plain).help("Study this")
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
-        .background(Capsule().fill(.regularMaterial))
+        .background(Capsule().fill(.softRegular))
         .onTapGesture(count: 2) { editing = t }
     }
 }

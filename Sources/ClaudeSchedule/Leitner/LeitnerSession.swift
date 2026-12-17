@@ -227,7 +227,7 @@ private struct LeitnerFlip: View, Animatable {
         .frame(maxWidth: .infinity)
         .frame(height: compact ? 190 : 270)
         .background(
-            RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.softCard)
                 .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(LinearGradient(colors: [tint.opacity(back ? 0.22 : 0.12), .clear], startPoint: .top, endPoint: .bottom)))
                 .shadow(color: tint.opacity(0.28), radius: 22, y: 10)
         )

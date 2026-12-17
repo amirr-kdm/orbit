@@ -227,7 +227,7 @@ struct LeitnerView: View {
                     Image(systemName: "chevron.down").font(.caption.weight(.bold)).foregroundStyle(.secondary).rotationEffect(.degrees(open ? 0 : -90))
                 }
                 .padding(.horizontal, 14).padding(.vertical, 11)
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.softCard))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
             }
             .buttonStyle(.plain)
@@ -268,7 +268,7 @@ struct LeitnerView: View {
             .padding(inTopic ? 11 : 14)
             .background(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(on ? AnyShapeStyle(LeitnerLook.gradient(b.name)) : AnyShapeStyle(Color(nsColor: .controlBackgroundColor)))
+                    .fill(on ? AnyShapeStyle(LeitnerLook.gradient(b.name)) : AnyShapeStyle(Color.softCard))
                     .shadow(color: .black.opacity(on ? 0.25 : 0.08), radius: on ? 14 : 6, y: on ? 8 : 3)
             )
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(on ? 0 : 0.07)))
@@ -305,7 +305,7 @@ struct LeitnerView: View {
             Button("New box") { showNewBox = true }.buttonStyle(.borderedProminent).controlSize(.large)
         }
         .frame(maxWidth: .infinity).padding(.vertical, 70)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.softCard))
     }
 
     // MARK: A box
@@ -407,7 +407,7 @@ private struct LeitnerReview: View {
             }
         }
         .frame(maxWidth: .infinity).padding(24)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.softCard))
         .onAppear { session.start(boxes: [box]) }
     }
 
@@ -523,7 +523,7 @@ private struct LeitnerWords: View {
                         .padding(.horizontal, 10).padding(.vertical, 6).frame(width: 200).background(Capsule().fill(Color.primary.opacity(0.07)))
                 }
             }
-            .padding(18).background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+            .padding(18).background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.softCard))
 
             if !checking.isEmpty { spellCard }
 
@@ -599,7 +599,7 @@ private struct LeitnerWords: View {
                 .background(Capsule().fill(late >= 0 ? Color.orange.opacity(0.18) : Color.primary.opacity(0.07))).foregroundStyle(late >= 0 ? .orange : .secondary)
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.softCard))
         .transition(.scale(scale: 0.95).combined(with: .opacity))
         .onTapGesture(count: 2) { editing = c }
         .contextMenu {
@@ -629,7 +629,7 @@ private struct LeitnerLearned: View {
                     Text("A word is learned when you know it in section 5.").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 50)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.softCard))
             } else {
                 Label("\(list.count) learned word\(list.count == 1 ? "" : "s")", systemImage: "graduationcap.fill").font(.headline).foregroundStyle(LeitnerLook.color(6))
                 ForEach(list) { c in

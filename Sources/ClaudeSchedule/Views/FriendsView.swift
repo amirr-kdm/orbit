@@ -296,7 +296,7 @@ struct FriendsView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.softCard))
     }
 
     private func addFriend() {
@@ -492,7 +492,7 @@ struct FriendDetailCard: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .controlBackgroundColor))
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.softCard)
             .shadow(color: .black.opacity(0.06), radius: 3, y: 1))
     }
 

@@ -133,7 +133,7 @@ struct ApplyDetailView: View {
         }
         .padding(20)
         .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.softCard)
                 .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(LinearGradient(colors: [p.status.color.opacity(0.22), .clear], startPoint: .topLeading, endPoint: .center)))
         )
@@ -160,7 +160,7 @@ struct ApplyDetailView: View {
 extension View {
     func applyCard() -> some View {
         self.padding(18).frame(maxWidth: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.softCard))
     }
 }
 

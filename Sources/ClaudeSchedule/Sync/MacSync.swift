@@ -56,7 +56,7 @@ final class MacSync {
         return ["tasks": obj(s.tasks), "categories": obj(s.categories), "sessions": obj(s.sessions),
                 "countdowns": obj(CountdownStore.shared.events),
                 "schedule": obj(s.schedule), "timeSlots": obj(s.settings.timeSlots),
-                "scheduleDone": keys(s.scheduleDone), "scheduleMoved": keys(s.scheduleMoved), "scheduleSkipped": keys(s.scheduleSkipped),
+                "scheduleDone": keys(s.scheduleDone), "scheduleMoved": keys(s.scheduleMoved), "scheduleSkipped": keys(s.scheduleSkipped), "scheduleDeleted": keys(s.scheduleDeleted),
                 "checkGroups": obj(s.checkGroups), "applyPrograms": obj(s.applyPrograms), "ieltsTests": obj(s.ieltsTests), "ieltsCategories": obj(s.ieltsCategories),
                 "ieltsTargets": Dictionary(uniqueKeysWithValues: IELTSSkill.allCases.map { ($0.rawValue, $0.target) }),
                 "leitnerBoxes": l.boxes, "leitnerCards": l.cards, "leitnerLog": l.log, "leitnerDailyGoal": LeitnerStore.shared.dailyGoal,
@@ -82,6 +82,7 @@ final class MacSync {
         if let v = keys("scheduleDone"), v != s.scheduleDone { s.scheduleDone = v }
         if let v = keys("scheduleMoved"), v != s.scheduleMoved { s.scheduleMoved = v }
         if let v = keys("scheduleSkipped"), v != s.scheduleSkipped { s.scheduleSkipped = v }
+        if let v = keys("scheduleDeleted"), v != s.scheduleDeleted { s.scheduleDeleted = v }
         if let v = decode([CheckGroup].self, doc["checkGroups"]), v != s.checkGroups { s.checkGroups = v }
         if let v = decode([ApplyProgram].self, doc["applyPrograms"]), v != s.applyPrograms { s.applyPrograms = v }
         if let v = decode([IELTSTest].self, doc["ieltsTests"]), v != s.ieltsTests { s.ieltsTests = v }

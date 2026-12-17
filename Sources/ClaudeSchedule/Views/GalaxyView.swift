@@ -132,7 +132,7 @@ struct GalaxyPage: View {
             .controlSize(.large)
         }
         .padding(18)
-        .background(RoundedRectangle(cornerRadius: 18).fill(Color(nsColor: .controlBackgroundColor))
+        .background(RoundedRectangle(cornerRadius: 18).fill(Color.softCard)
             .shadow(color: .black.opacity(0.06), radius: 4, y: 2))
     }
 
@@ -197,7 +197,7 @@ struct GalaxyPage: View {
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(Capsule().fill(.ultraThinMaterial))
+                .background(Capsule().fill(.softThin))
                 .environment(\.colorScheme, .dark)
             }
             .padding(18)
@@ -206,7 +206,7 @@ struct GalaxyPage: View {
                 Text(toast)
                     .font(.headline)
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(Capsule().fill(.ultraThinMaterial))
+                    .background(Capsule().fill(.softThin))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))

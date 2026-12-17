@@ -21,7 +21,7 @@ struct Card<Content: View>: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 14)
-                .fill(Color(nsColor: .controlBackgroundColor))
+                .fill(Color.softCard)
                 .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
         )
     }
@@ -54,7 +54,7 @@ struct StatTile: View {
         .frame(maxWidth: .infinity)
         .background(
             RoundedRectangle(cornerRadius: 14)
-                .fill(Color(nsColor: .controlBackgroundColor))
+                .fill(Color.softCard)
                 .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
         )
     }

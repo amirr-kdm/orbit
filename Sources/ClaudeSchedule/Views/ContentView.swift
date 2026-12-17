@@ -99,29 +99,25 @@ struct ContentView: View {
         NavigationSplitView {
             VStack(spacing: 0) {
             SidebarCountdown()
-            List(selection: $router.selection) {
-                ForEach(SidebarItem.sections, id: \.title) { section in
-                    Section(section.title) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(SidebarItem.sections, id: \.title) { section in
+                        Text(section.title.uppercased())
+                            .font(.system(size: 10, weight: .heavy)).tracking(1.1)
+                            .foregroundStyle(.tertiary)
+                            .padding(.leading, 12).padding(.top, 14).padding(.bottom, 4)
                         ForEach(section.items) { item in
-                            VStack(alignment: .leading, spacing: 1) {
-                                HStack(spacing: 6) {
-                                    Label(item.title, systemImage: item.icon)
-                                    Spacer(minLength: 4)
-                                    sidebarBadge(item)
-                                }
-                                if item == .galaxy {
-                                    Text("🪐 \(store.galaxy.count)  ·  ☀️ \(store.solarSystems.count)")
-                                        .font(.caption2).foregroundStyle(.secondary).padding(.leading, 26)
-                                }
-                            }
-                            .tag(item)
+                            SidebarRow(item: item, selected: (router.selection ?? .today) == item, accent: store.settings.template.style.accent,
+                                       subtitle: item == .galaxy ? "🪐 \(store.galaxy.count)  ·  ☀️ \(store.solarSystems.count)" : nil) {
+                                sidebarBadge(item)
+                            } action: { router.selection = item }
                         }
                     }
                 }
+                .padding(.horizontal, 10).padding(.bottom, 12)
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: 210)
-            .scrollContentBackground(pageColor != nil ? .hidden : .automatic)
-            .background(pageColor ?? Color.clear)
+            .background(allBlack ? Color.black : (scheme == .light ? store.settings.template.lightSidebar : Color.clear))
             .modifier(NoTopScrollLine())
             // Switching to or from Midnight Black changes how the sidebar is painted: build the list fresh so the old look can't get stuck
             .id(allBlack)
@@ -144,12 +140,14 @@ struct ContentView: View {
                 if showAdmin && account.isAdmin {
                     Divider()
                     AdminPanel().frame(width: 330)
-                        .background(.background)
+                        .background(Color.softCard)
                 }
             }
             .background(pageColor ?? Color.clear)
             .id(allBlack)
         }
+        // soft charcoal text in light mode (pure black on a light page is harsh)
+        .foregroundStyle(Color.softInk)
         // About opens as a small window over the current page (the page stays where it was)
         .onChange(of: router.selection) { old, new in
             if new == .about { showAbout = true; router.selection = old ?? .today }
@@ -419,5 +417,76 @@ enum SidebarReclick {
 struct NoTopScrollLine: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26, *) { content.scrollEdgeEffectHidden(true, for: .top) } else { content }
+    }
+}
+
+
+/// One sidebar row: a small coloured icon tile, the title, a badge; the open page gets a soft pill in the theme colour
+struct SidebarRow<Badge: View>: View {
+    let item: SidebarItem
+    let selected: Bool
+    let accent: Color
+    var subtitle: String?
+    @ViewBuilder let badge: () -> Badge
+    let action: () -> Void
+    @State private var hover = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: item.icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selected ? Color.white : item.tile)
+                    .frame(width: 26, height: 26)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(selected ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(item.tile.opacity(scheme == .dark ? 0.2 : 0.15))))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title)
+                        .font(.system(size: 13, weight: selected ? .semibold : .medium))
+                        .lineLimit(1).fixedSize()
+                        .foregroundStyle(selected ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
+                    if let subtitle { Text(subtitle).font(.caption2).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 4)
+                badge()
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(selected ? accent.opacity(scheme == .dark ? 0.22 : 0.16) : (hover ? Color.primary.opacity(0.06) : .clear)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .animation(.easeOut(duration: 0.15), value: selected)
+    }
+}
+
+extension SidebarItem {
+    /// Icon colour in the sidebar
+    var tile: Color {
+        switch self {
+        case .today: .blue
+        case .schedule: .indigo
+        case .tasks: .teal
+        case .checklist: .green
+        case .calendar: .red
+        case .planner: .purple
+        case .timer: .orange
+        case .leitner: .brown
+        case .spelling: .pink
+        case .countdown: .mint
+        case .reports: .cyan
+        case .galaxy: .purple
+        case .store: .orange
+        case .friends: .blue
+        case .groups: .teal
+        case .challenges: .yellow
+        case .fightClub: .red
+        case .notchbit: .gray
+        case .phoneSync: .indigo
+        case .settings: .gray
+        case .about: .secondary
+        }
     }
 }

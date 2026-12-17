@@ -384,7 +384,7 @@ struct TemplateCard: View {
                 }
             }
             .padding(10)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.softCard))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(isSelected ? style.accent : Color.primary.opacity(0.08), lineWidth: isSelected ? 2.5 : 1))
             .contentShape(Rectangle())

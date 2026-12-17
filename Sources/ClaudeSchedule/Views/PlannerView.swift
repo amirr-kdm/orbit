@@ -272,7 +272,7 @@ private struct PlannerDetail: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.regularMaterial))
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.softRegular))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
     }
 
@@ -339,7 +339,7 @@ private struct PlannerDetail: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
-        .background(Capsule().fill(.regularMaterial))
+        .background(Capsule().fill(.softRegular))
     }
 
     // MARK: Editing
@@ -610,7 +610,7 @@ private struct NotesPanel: View {
                     }
                     .frame(minHeight: 420)
                 }
-                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.softCard))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
             } else {
                 Button("New Note") { addNote() }

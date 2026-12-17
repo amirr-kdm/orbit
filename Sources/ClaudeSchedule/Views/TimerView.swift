@@ -14,7 +14,7 @@ struct TimerView: View {
             timerPanel.frame(maxWidth: .infinity)
             sessionsPanel
                 .frame(width: 320)
-                .background(.ultraThinMaterial)
+                .background(.softThin)
         }
         .background { TimerBackdrop(rest: timer.phase == .rest, lift: liftProgress) }
         .navigationTitle("Timer")
@@ -153,7 +153,7 @@ struct TimerView: View {
             }
             .padding(.vertical, 4)
             .frame(maxWidth: 440)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.ultraThinMaterial))
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.softThin))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(ink.opacity(0.12)))
 
             // Controls
@@ -205,7 +205,7 @@ struct TimerView: View {
             }
             .font(.callout.weight(.semibold))
             .padding(.horizontal, title == nil ? 14 : 18).frame(height: 40)
-            .background(Capsule().fill(.ultraThinMaterial))
+            .background(Capsule().fill(.softThin))
             .overlay(Capsule().strokeBorder(ink.opacity(0.18)))
         }
         .buttonStyle(.plain)

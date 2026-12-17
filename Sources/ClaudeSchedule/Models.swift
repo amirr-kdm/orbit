@@ -142,6 +142,8 @@ struct ScheduleEntry: Identifiable, Codable, Hashable {
     var notes = ""
     /// How long this to-do should take (minutes). "Study" on it sets the Pomodoro focus time to this.
     var minutes: Int?
+    /// Deleted "from this week on": the cell no longer shows in this week and the weeks after it (nil: no end)
+    var endsBefore: Date?
 
     /// First line of the cell, used as the to-do title
     var title: String {

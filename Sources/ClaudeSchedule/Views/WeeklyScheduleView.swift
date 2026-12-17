@@ -7,6 +7,7 @@ struct WeeklyScheduleView: View {
     @Environment(AppStore.self) private var store
     @Environment(TimerEngine.self) private var timer
     @Environment(Router.self) private var router
+    @Environment(\.colorScheme) private var scheme
 
     struct CellKey: Hashable {
         let weekday: Int
@@ -32,6 +33,12 @@ struct WeeklyScheduleView: View {
     /// The mouse is over the card itself, or the member clicked inside it (typing a note): it stays open
     @State private var overInfo = false
     @State private var infoPinned = false
+    /// Slots made for a new cell that has not been saved yet (removed again if it stays empty)
+    @State private var pendingSlots: Set<UUID> = []
+    /// The small window for adding or editing a cell
+    @State private var sheet: CellSheetTarget?
+    /// Where the mouse is over an empty part of a day (shows a faint "add here" cell)
+    @State private var ghost: (day: Int, minute: Int)?
 
     /// Any date inside the week being viewed
     private var viewDate: Date {
@@ -73,6 +80,7 @@ struct WeeklyScheduleView: View {
         // Never ask for more room than the window has (that pushed the sidebar's account chip around)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .clipped()
+        .sheet(item: $sheet) { ScheduleCellSheet(target: $0) }
     }
 
     // MARK: Header
@@ -115,7 +123,7 @@ struct WeeklyScheduleView: View {
             .buttonStyle(.borderless)
             .font(.system(size: 13, weight: .semibold))
             .padding(3)
-            .background(Capsule().fill(.regularMaterial))
+            .background(Capsule().fill(.softRegular))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(Fmt.date(week.start, "MMMM d", kind)) – \(Fmt.date(last, "MMMM d, y", kind))")
@@ -172,7 +180,7 @@ struct WeeklyScheduleView: View {
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.regularMaterial))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.softRegular))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
     }
 
@@ -235,7 +243,7 @@ struct WeeklyScheduleView: View {
                                           startPoint: .topLeading, endPoint: .bottomTrailing))
                     .shadow(color: style.accent.opacity(0.45), radius: 12, y: 5)
             } else {
-                shape.fill(.regularMaterial)
+                shape.fill(.softRegular)
                     .overlay(shape.strokeBorder(Color.primary.opacity(0.06)))
             }
         }
@@ -243,95 +251,245 @@ struct WeeklyScheduleView: View {
 
     // MARK: Board
 
+    // MARK: Timeline board: a row per day, time runs left to right, every cell is as long as its class
+
+    private struct Block: Identifiable {
+        let entry: ScheduleEntry?
+        let key: CellKey
+        let slot: TimeSlot
+        var lane = 0
+        var id: String { "\(key.weekday)|\(key.slotID)" }
+    }
+
+    /// Cells of one day with their lane (cells that overlap in time sit one above the other)
+    private func blocks(day: Int, viewDate: Date) -> (list: [Block], lanes: Int) {
+        var list: [Block] = []
+        for e in store.entries(inWeekOf: viewDate) where e.weekday == day {
+            guard let slot = store.slot(e.slotID), !slot.isAnytime else { continue }
+            list.append(Block(entry: e, key: CellKey(weekday: day, slotID: e.slotID), slot: slot))
+        }
+        // a cell that is being typed into, or only selected, and has no entry yet
+        for k in [editing, selected] {
+            if let k, k.weekday == day, !list.contains(where: { $0.key == k }), let slot = store.slot(k.slotID), !slot.isAnytime {
+                list.append(Block(entry: nil, key: k, slot: slot))
+            }
+        }
+        list.sort { ($0.slot.startMinute, $0.slot.endMinute) < ($1.slot.startMinute, $1.slot.endMinute) }
+        var laneEnds: [Int] = []
+        for i in list.indices {
+            if let l = laneEnds.firstIndex(where: { $0 <= list[i].slot.startMinute }) { list[i].lane = l; laneEnds[l] = list[i].slot.endMinute }
+            else { list[i].lane = laneEnds.count; laneEnds.append(list[i].slot.endMinute) }
+        }
+        return (list, max(1, laneEnds.count))
+    }
+
+    /// The hours shown: 6:00 to 22:00, wider if a cell needs it
+    private func timeRange(viewDate: Date) -> (lo: Int, hi: Int) {
+        var lo = 6 * 60, hi = 22 * 60
+        var slots = store.entries(inWeekOf: viewDate).compactMap { store.slot($0.slotID) }
+        for k in [editing, selected] { if let k, let s = store.slot(k.slotID) { slots.append(s) } }
+        for s in slots where !s.isAnytime {
+            lo = min(lo, s.startMinute / 60 * 60)
+            hi = max(hi, (s.endMinute + 59) / 60 * 60)
+        }
+        return (max(0, lo), min(24 * 60, hi))
+    }
+
     private func board(now: Date, viewDate: Date, today: Int, currentSlot: TimeSlot?, slots: [TimeSlot]) -> some View {
         let week = Cal.persian.dateInterval(of: .weekOfYear, for: viewDate)!
         let minute = Cal.minuteOfDay(now)
+        let range = timeRange(viewDate: viewDate)
+        let labelW: CGFloat = 118
+        let gap = style.spacing
 
-        return Grid(horizontalSpacing: style.spacing, verticalSpacing: style.spacing) {
-            GridRow {
-                Color.clear.frame(width: 118, height: 1)
-                ForEach(slots) { slot in
-                    slotHeader(slot, isCurrent: currentSlot?.id == slot.id)
-                }
-            }
-            ForEach(0..<7, id: \.self) { day in
-                let date = Cal.persian.date(byAdding: .day, value: day, to: week.start) ?? now
-                GridRow {
-                    dayLabel(day: day, date: date, isToday: day == today)
-                    ForEach(slots) { slot in
-                        let key = CellKey(weekday: day, slotID: slot.id)
-                        let entry = store.entry(weekday: day, slotID: slot.id, inWeekOf: viewDate)
-                        let isNow = day == today && currentSlot?.id == slot.id
-                        ScheduleCellView(
-                            entry: entry,
-                            colorHex: editing == key ? editColor : store.colorHex(of: entry),
-                            category: store.category(entry?.categoryID),
-                            recurrence: entry?.recurrence,
-                            template: template,
-                            font: font,
-                            fontSize: store.settings.scheduleFontSize,
-                            isEditing: editing == key,
-                            isSelected: selected == key,
-                            isHovered: hovered == key,
-                            isNow: isNow,
-                            isTodayRow: day == today,
-                            isDone: entry.map { $0.kind == .todo && store.isDone(.schedule($0.id), on: date) } ?? false,
-                            isSkipped: entry.map { $0.kind == .todo && store.isSkipped(.schedule($0.id), on: date) } ?? false,
-                            slotProgress: isNow ? Double(minute - slot.startMinute) / Double(max(1, slot.endMinute - slot.startMinute)) : nil,
-                            draft: $draft,
-                            onCommit: { commit(key) },
-                            onCancel: { cancel(key) },
-                            onToggleDone: entry.map { e in { store.tapStatus(.schedule(e.id), on: date) } },
-                            onStart: entry.map { e in { timer.studyNow(.schedule(e.id)); router.selection = .timer } }
-                        )
-                        .popover(isPresented: Binding(get: { infoKey == key && entry != nil && editing == nil },
-                                                      set: { if !$0 && infoKey == key { infoKey = nil; infoPinned = false; overInfo = false } }), arrowEdge: .bottom) {
-                            if let entry {
-                                ScheduleHoverCard(entryID: entry.id, isDone: store.isDone(.schedule(entry.id), on: date),
-                                                  onStart: { infoKey = nil; timer.studyNow(.schedule(entry.id)); router.selection = .timer },
-                                                  onEdit: { infoKey = nil; infoPinned = false; beginEditing(key) })
-                                    .onHover { inside in overInfo = inside; if !inside { closeInfoSoon(key) } }
-                                    .simultaneousGesture(TapGesture().onEnded { infoPinned = true })
-                            }
+        return GeometryReader { geo in
+            let avail = max(320, geo.size.width - labelW - gap - (style.fill == .grid ? 28 : 32))
+            let ppm = max(0.7, avail / CGFloat(range.hi - range.lo))
+            let width = ppm * CGFloat(range.hi - range.lo)
+            let totalLanes = max(7, (0..<7).reduce(0) { $0 + blocks(day: $1, viewDate: viewDate).lanes })
+            let laneH = max(54, min(96, (geo.size.height - 70 - gap * 7) / CGFloat(totalLanes)))
+            ScrollView([.horizontal, .vertical], showsIndicators: false) {
+                VStack(spacing: gap) {
+                    HStack(spacing: gap) {
+                        Color.clear.frame(width: labelW, height: 1)
+                        hourAxis(range: range, ppm: ppm, now: today >= 0 ? minute : nil).frame(width: width, height: 24)
+                    }
+                    ForEach(0..<7, id: \.self) { day in
+                        let date = Cal.persian.date(byAdding: .day, value: day, to: week.start) ?? now
+                        let b = blocks(day: day, viewDate: viewDate)
+                        HStack(spacing: gap) {
+                            dayLabel(day: day, date: date, isToday: day == today)
+                            dayTrack(day: day, date: date, blocks: b.list, lanes: b.lanes, range: range, ppm: ppm, laneH: laneH,
+                                     isToday: day == today, minute: minute, viewDate: viewDate)
+                                .frame(width: width, height: laneH * CGFloat(b.lanes))
                         }
-                        .overlay {
-                            // Empty this week, but used in other weeks (e.g. an every-other-week class)
-                            if entry == nil && editing != key, let other = otherWeeks(day: day, slotID: slot.id) {
-                                Text(other)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(.tertiary)
-                                    .multilineTextAlignment(.center)
-                                    .lineLimit(2)
-                                    .padding(4)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                        .onTapGesture {
-                            // a filled cell opens its card (edit it from there or with right-click → Edit); an empty one only
-                            // starts typing from right-click → Edit
-                            infoTask?.cancel(); infoPinned = false
-                            if entry != nil { infoKey = (infoKey == key ? nil : key) } else { infoKey = nil }
-                            selected = key
-                        }
-                        .onHover { inside in
-                            if inside { hovered = key; infoTask?.cancel() }
-                            else { if hovered == key { hovered = nil }; closeInfoSoon(key) }
-                        }
-                        .contextMenu { contextMenu(key: key, entry: entry) }
                     }
                 }
+                .padding(style.fill == .grid ? 14 : 16)
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height, alignment: .topLeading)
             }
-        }
-        .padding(style.fill == .grid ? 14 : 16)
-        .background {
-            if style.fill != .grid {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(.regularMaterial)
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
-                    .shadow(color: .black.opacity(0.08), radius: 18, y: 8)
+            .background {
+                if style.fill != .grid {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(scheme == .light ? AnyShapeStyle(style.accent.opacity(0.13)) : AnyShapeStyle(.softRegular))
+                        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(scheme == .light ? style.accent.opacity(0.25) : Color.primary.opacity(0.07)))
+                        .shadow(color: .black.opacity(0.08), radius: 18, y: 8)
+                }
             }
         }
         .frame(maxHeight: .infinity)
+    }
+
+    private func hourAxis(range: (lo: Int, hi: Int), ppm: CGFloat, now: Int?) -> some View {
+        let step = ppm * 60 < 34 ? 2 : 1
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(stride(from: range.lo, through: range.hi, by: 60 * step)).filter { m in
+                guard let now, now >= range.lo, now <= range.hi else { return true }
+                return abs(m - now) * Int(ppm * 100) > 44 * 100   // hide an hour label the "now" pill would cover
+            }, id: \.self) { m in
+                VStack(spacing: 2) {
+                    Text(String(format: "%d:00", m / 60))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    Rectangle().fill(Color.primary.opacity(0.18)).frame(width: 1, height: 5)
+                }
+                .fixedSize()
+                .position(x: CGFloat(m - range.lo) * ppm, y: 12)
+            }
+            if let now, now >= range.lo, now <= range.hi {
+                Text(String(format: "%d:%02d", now / 60, now % 60))
+                    .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(style.accent.gradient))
+                    .fixedSize()
+                    .position(x: CGFloat(now - range.lo) * ppm, y: 12)
+            }
+        }
+    }
+
+    private func snapped(_ x: CGFloat, range: (lo: Int, hi: Int), ppm: CGFloat) -> Int {
+        let m = range.lo + Int((x / ppm).rounded())
+        return min(range.hi, max(range.lo, Int((Double(m) / 15).rounded()) * 15))
+    }
+
+    /// One day: a soft rounded track with hour lines, the cells, and the empty space where you click (one hour) or drag (any length) to add a cell
+    private func dayTrack(day: Int, date: Date, blocks: [Block], lanes: Int, range: (lo: Int, hi: Int), ppm: CGFloat, laneH: CGFloat,
+                          isToday: Bool, minute: Int, viewDate: Date) -> some View {
+        let shape = RoundedRectangle(cornerRadius: max(12, style.corner + 4), style: .continuous)
+        let h = laneH * CGFloat(lanes)
+        return ZStack(alignment: .topLeading) {
+            shape.fill(isToday ? AnyShapeStyle(style.accent.opacity(scheme == .light ? 0.16 : 0.10))
+                              : AnyShapeStyle(scheme == .light ? Color.white.opacity(0.75) : Color.primary.opacity(0.04)))
+            shape.strokeBorder(isToday ? style.accent.opacity(0.55) : Color.primary.opacity(scheme == .light ? 0.12 : 0.06), lineWidth: isToday ? 1.5 : 1)
+            // half hours (dotted) and hours (solid)
+            ForEach(Array(stride(from: range.lo + 30, to: range.hi, by: 60)), id: \.self) { m in
+                Path { p in p.move(to: CGPoint(x: 0, y: 10)); p.addLine(to: CGPoint(x: 0, y: h - 10)) }
+                    .stroke(Color.primary.opacity(0.06), style: StrokeStyle(lineWidth: 1, dash: [2, 5]))
+                    .offset(x: CGFloat(m - range.lo) * ppm)
+            }
+            ForEach(Array(stride(from: range.lo + 60, to: range.hi, by: 60)), id: \.self) { m in
+                Rectangle().fill(Color.primary.opacity(scheme == .light ? 0.14 : 0.09)).frame(width: 1, height: max(0, h - 16))
+                    .offset(x: CGFloat(m - range.lo) * ppm, y: 8)
+            }
+            Color.clear.contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let p): ghost = (day, min(range.hi - 60, snapped(p.x, range: range, ppm: ppm)))
+                    case .ended: if ghost?.day == day { ghost = nil }
+                    }
+                }
+                .gesture(DragGesture(minimumDistance: 0).onEnded { v in
+                    let a = snapped(v.startLocation.x, range: range, ppm: ppm), b = snapped(v.location.x, range: range, ppm: ppm)
+                    var start = min(a, b), end = max(a, b)
+                    if end - start < 15 { start = min(a, range.hi - 60); end = start + 60 }
+                    createBlock(day: day, start: start, end: end)
+                })
+            if let g = ghost, g.day == day, blocks.allSatisfy({ !($0.slot.startMinute < g.minute + 60 && $0.slot.endMinute > g.minute) || $0.lane != 0 }) {
+                RoundedRectangle(cornerRadius: style.corner, style: .continuous)
+                    .strokeBorder(style.accent.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+                    .background(RoundedRectangle(cornerRadius: style.corner, style: .continuous).fill(style.accent.opacity(0.08)))
+                    .overlay {
+                        HStack(spacing: 4) {
+                            Image(systemName: "plus")
+                            Text(String(format: "%d:%02d", g.minute / 60, g.minute % 60)).monospacedDigit()
+                        }
+                        .font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(style.accent)
+                    }
+                    .frame(width: 60 * ppm - 3, height: laneH - 8)
+                    .offset(x: CGFloat(g.minute - range.lo) * ppm + 1, y: 4)
+                    .allowsHitTesting(false)
+            }
+            ForEach(blocks) { blk in
+                let w = max(24, CGFloat(blk.slot.endMinute - blk.slot.startMinute) * ppm - 3)
+                cellView(blk, date: date, day: day, isToday: isToday, minute: minute, viewDate: viewDate)
+                    .frame(width: w, height: laneH - 8)
+                    .offset(x: CGFloat(blk.slot.startMinute - range.lo) * ppm + 1, y: CGFloat(blk.lane) * laneH + 4)
+            }
+            if isToday, minute >= range.lo, minute <= range.hi {
+                Capsule().fill(style.accent).frame(width: 2.5, height: max(0, h - 8))
+                    .offset(x: CGFloat(minute - range.lo) * ppm - 1, y: 4).allowsHitTesting(false)
+            }
+        }
+        .clipShape(shape)
+    }
+
+    private func cellView(_ blk: Block, date: Date, day: Int, isToday: Bool, minute: Int, viewDate: Date) -> some View {
+        let key = blk.key, entry = blk.entry, slot = blk.slot
+        let isNow = isToday && minute >= slot.startMinute && minute < slot.endMinute
+        return ScheduleCellView(
+            entry: entry,
+            colorHex: editing == key ? editColor : store.colorHex(of: entry),
+            category: nil,
+            recurrence: entry?.recurrence,
+            template: template,
+            font: font,
+            fontSize: store.settings.scheduleFontSize,
+            isEditing: editing == key,
+            isSelected: selected == key,
+            isHovered: hovered == key,
+            isNow: isNow,
+            isTodayRow: isToday,
+            isDone: entry.map { $0.kind == .todo && store.isDone(.schedule($0.id), on: date) } ?? false,
+            isSkipped: entry.map { $0.kind == .todo && store.isSkipped(.schedule($0.id), on: date) } ?? false,
+            slotProgress: isNow ? Double(minute - slot.startMinute) / Double(max(1, slot.endMinute - slot.startMinute)) : nil,
+            draft: $draft,
+            onCommit: { commit(key) },
+            onCancel: { cancel(key) },
+            onToggleDone: entry.map { e in { store.tapStatus(.schedule(e.id), on: date) } },
+            onStart: entry.map { e in { timer.studyNow(.schedule(e.id)); router.selection = .timer } }
+        )
+        .overlay(alignment: .bottomTrailing) {
+            Text(String(format: "%d:%02d–%d:%02d", slot.startMinute / 60, slot.startMinute % 60, slot.endMinute / 60, slot.endMinute % 60))
+                .font(.system(size: 9, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.secondary).padding(.horizontal, 5).padding(.bottom, 2)
+                .allowsHitTesting(false).lineLimit(1).minimumScaleFactor(0.6)
+        }
+        .popover(isPresented: Binding(get: { infoKey == key && entry != nil && editing == nil },
+                                      set: { if !$0 && infoKey == key { infoKey = nil; infoPinned = false; overInfo = false } }), arrowEdge: .bottom) {
+            if let entry {
+                ScheduleHoverCard(entryID: entry.id, isDone: store.isDone(.schedule(entry.id), on: date),
+                                  onStart: { infoKey = nil; timer.studyNow(.schedule(entry.id)); router.selection = .timer },
+                                  onEdit: { infoKey = nil; infoPinned = false; beginEditing(key) })
+                    .onHover { inside in overInfo = inside; if !inside { closeInfoSoon(key) } }
+                    .simultaneousGesture(TapGesture().onEnded { infoPinned = true })
+            }
+        }
+        .onTapGesture {
+            infoTask?.cancel(); infoPinned = false
+            if entry != nil { infoKey = (infoKey == key ? nil : key) } else { infoKey = nil }
+            selected = key
+        }
+        .onHover { inside in
+            if inside { hovered = key; infoTask?.cancel() }
+            else { if hovered == key { hovered = nil }; closeInfoSoon(key) }
+        }
+        .contextMenu { contextMenu(key: key, entry: entry) }
+    }
+
+    /// A new cell from a click or a drag: the small window asks for its title, times and repeat
+    private func createBlock(day: Int, start: Int, end: Int) {
+        sheet = CellSheetTarget(mode: .new(day: day, start: start, end: end), viewDate: viewDate)
     }
 
     /// "Odd weeks: Robotics" for a slot that is empty this week but used in other weeks
@@ -384,52 +542,6 @@ struct WeeklyScheduleView: View {
         // Scrolls sideways when the window is narrow, so it never squeezes the sidebar
         return ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 14) {
             HStack(spacing: 12) {
-                CellPaletteBar(selection: editing != nil ? editColor : (selectedEntry?.colorHex ?? paletteColor),
-                               onPick: applyColor)
-
-                divider
-
-                Picker("Type", selection: kindBinding) {
-                    Label("Fixed", systemImage: "pin").tag(EntryKind.fixed)
-                    Label("To-do", systemImage: "checklist").tag(EntryKind.todo)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 150)
-                .help("To-do cells also appear in that day's to-do list")
-
-                Menu {
-                    Picker("Category", selection: categoryBinding) {
-                        Text("No category").tag(UUID?.none)
-                        ForEach(store.orderedCategories) { c in
-                            Label { Text(store.categoryLabel(c.id) ?? c.name) } icon: { Image(systemName: "circle.fill").foregroundStyle(c.color) }
-                                .tag(Optional(c.id))
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    Divider()
-                    Button("Manage Categories…") { router.selection = .settings }
-                } label: {
-                    Label(store.categoryLabel(categoryBinding.wrappedValue) ?? "Category", systemImage: "tag")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Category of the selected cell (and of new cells)")
-
-                Menu {
-                    Picker("Repeat", selection: recurrenceBinding) {
-                        ForEach(Recurrence.allCases) { Label($0.title, systemImage: $0.icon).tag($0) }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
-                    Label(recurrenceBinding.wrappedValue.title, systemImage: recurrenceBinding.wrappedValue.icon)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Which weeks the selected cell (and new cells) appear in")
-
-                divider
-
                 HStack(spacing: 6) {
                     Button { store.settings.scheduleFontSize = max(10, store.settings.scheduleFontSize - 1) } label: {
                         Image(systemName: "textformat.size.smaller")
@@ -488,16 +600,16 @@ struct WeeklyScheduleView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 9)
-            .background(Capsule().fill(.regularMaterial))
+            .background(Capsule().fill(.softRegular))
             .overlay(Capsule().strokeBorder(Color.primary.opacity(0.07)))
             .shadow(color: .black.opacity(0.1), radius: 10, y: 4)
 
-            Text("Click a cell to type · ⏎ saves · ⇧⏎ new line · esc cancels")
+            Text("Click or drag on a day to add a cell · click a cell to see it, right-click to edit")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .fixedSize()
-                .help("Right-click a cell to change its type or colour, clear it, or study it now")
+                .help("Right-click a cell to edit it, change its type or colour, clear it, or study it now")
         }
         .padding(.vertical, 12).padding(.horizontal, 4)
         }
@@ -511,6 +623,26 @@ struct WeeklyScheduleView: View {
             try? await Task.sleep(for: .milliseconds(220))
             if !Task.isCancelled, infoKey == key, hovered != key, !overInfo, !infoPinned { infoKey = nil }
         }
+    }
+
+    private func timePicker(_ title: String, minutes: Int, set: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            DatePicker("", selection: Binding(
+                get: { Cal.gregorian.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: Date()) ?? Date() },
+                set: { d in
+                    let c = Cal.gregorian.dateComponents([.hour, .minute], from: d)
+                    set((c.hour ?? 0) * 60 + (c.minute ?? 0))
+                }), displayedComponents: .hourAndMinute)
+                .labelsHidden().fixedSize()
+        }
+        .help("Any start and end time, for example 9:15 to 10:45")
+    }
+
+    private func moveSelected(_ e: ScheduleEntry, start: Int, end: Int) {
+        guard end > start, store.moveEntryTime(e.id, start: start, end: end),
+              let updated = store.entry(e.id) else { return }
+        selected = CellKey(weekday: updated.weekday, slotID: updated.slotID)
     }
 
     private var divider: some View {
@@ -603,14 +735,14 @@ struct WeeklyScheduleView: View {
         )
     }
 
+    /// Open the small window for this cell (a new one if the cell is empty)
     private func beginEditing(_ key: CellKey) {
-        if editing == key { return }
-        commitEditing()
-        let entry = store.entry(weekday: key.weekday, slotID: key.slotID, inWeekOf: viewDate)
-        draft = entry?.text ?? ""
-        editColor = entry == nil ? paletteColor : entry?.colorHex
         selected = key
-        editing = key
+        if let e = store.entry(weekday: key.weekday, slotID: key.slotID, inWeekOf: viewDate) {
+            sheet = CellSheetTarget(mode: .edit(entryID: e.id), viewDate: viewDate)
+        } else if let slot = store.slot(key.slotID) {
+            sheet = CellSheetTarget(mode: .new(day: key.weekday, start: slot.startMinute, end: slot.endMinute), viewDate: viewDate)
+        }
     }
 
     private func commitEditing() {
@@ -623,11 +755,13 @@ struct WeeklyScheduleView: View {
         store.setCell(weekday: key.weekday, slotID: key.slotID, weekOf: viewDate, text: draft,
                       colorHex: editColor, kind: newKind, categoryID: newCategory, recurrence: newRecurrence)
         editing = nil
+        if pendingSlots.remove(key.slotID) != nil { store.removeSlotIfUnused(key.slotID); if selected == key, store.entry(weekday: key.weekday, slotID: key.slotID, inWeekOf: viewDate) == nil { selected = nil } }
     }
 
     private func cancel(_ key: CellKey) {
         guard editing == key else { return }
         editing = nil
+        if pendingSlots.remove(key.slotID) != nil { store.removeSlotIfUnused(key.slotID); if selected == key { selected = nil } }
     }
 
     private func applyColor(_ hex: String?) {
@@ -783,7 +917,7 @@ struct ScheduleCellView: View {
     private var background: some View {
         if !hasContent {
             if style.fill == .grid {
-                Rectangle().fill(isTodayRow ? style.accent.opacity(0.07) : Color(nsColor: .controlBackgroundColor))
+                Rectangle().fill(isTodayRow ? style.accent.opacity(0.07) : Color.softCard)
             } else {
                 shape.fill(isTodayRow ? style.accent.opacity(0.08) : Color.primary.opacity(0.035))
                     .overlay(shape.strokeBorder(isHovered ? style.accent.opacity(0.6) : Color.primary.opacity(0.08),
@@ -803,17 +937,17 @@ struct ScheduleCellView: View {
                     .overlay(shape.strokeBorder(color, lineWidth: 1.5))
                     .shadow(color: color.opacity(0.7), radius: 6)
             case .card:
-                shape.fill(Color(nsColor: .controlBackgroundColor))
+                shape.fill(Color.softCard)
                     .overlay(alignment: .leading) { Rectangle().fill(color).frame(width: 5) }
                     .clipShape(shape)
                     .overlay(shape.strokeBorder(Color.primary.opacity(0.08)))
             case .glass:
-                shape.fill(.ultraThinMaterial)
+                shape.fill(.softThin)
                     .overlay(shape.fill(color.opacity(0.28)))
                     .overlay(shape.strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
             case .paper:
                 // a sheet of ruled paper: faint blue lines, a coloured margin line on the left
-                shape.fill(Color(nsColor: .textBackgroundColor))
+                shape.fill(Color.softCard)
                     .overlay {
                         Canvas { ctx, size in
                             var y: CGFloat = 14

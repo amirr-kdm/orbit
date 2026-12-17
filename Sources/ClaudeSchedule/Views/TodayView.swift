@@ -50,7 +50,7 @@ struct TodayView: View {
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .controlBackgroundColor))
+                    .background(RoundedRectangle(cornerRadius: 14).fill(Color.softCard)
                         .shadow(color: .black.opacity(0.06), radius: 3, y: 1))
 
                     StatTile(title: "To-dos done",

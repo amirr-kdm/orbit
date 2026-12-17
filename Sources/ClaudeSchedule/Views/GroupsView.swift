@@ -172,7 +172,7 @@ struct GroupCard: View {
                 HStack(spacing: -9) {
                     ForEach(Array(cards.prefix(6).enumerated()), id: \.element.id) { i, f in
                         Avatar(name: f.profile.name, color: .purple, size: 30, planet: f.profile.avatar)
-                            .overlay(Circle().strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 2))
+                            .overlay(Circle().strokeBorder(Color.softCard, lineWidth: 2))
                             .zIndex(Double(6 - i))
                     }
                 }
@@ -190,7 +190,7 @@ struct GroupCard: View {
         .padding(18)
         .background(
             ZStack(alignment: .top) {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.softCard)
                 RoundedRectangle(cornerRadius: 20, style: .continuous).fill(ChallengeType.group.tint.opacity(0.07))
                 Rectangle().fill(ChallengeType.group.gradient).frame(height: 4)
             }

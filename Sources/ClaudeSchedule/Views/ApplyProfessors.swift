@@ -96,7 +96,7 @@ struct ProfessorCard: View {
             }
             .padding(15)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.softCard)
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(LinearGradient(colors: [f.priority.color.opacity(0.10), .clear], startPoint: .topLeading, endPoint: .center))))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(f.contact.color.opacity(hover ? 0.7 : 0.22), lineWidth: hover ? 2 : 1))
             .shadow(color: .black.opacity(hover ? 0.22 : 0.07), radius: hover ? 10 : 3, y: 2)
@@ -122,7 +122,7 @@ struct ProfessorRow: View {
         Button(action: open) {
             Group { if compact { compactBody } else { wideBody } }
             .padding(.horizontal, 14).padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.softCard))
             .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 2).fill(f.contact.color).frame(width: 4).padding(.vertical, 8) }
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(f.contact.color.opacity(hover ? 0.6 : 0.15)))
         }
@@ -668,6 +668,6 @@ struct ProfessorSheet: View {
 private extension View {
     func sheetCard() -> some View {
         self.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.softCard))
     }
 }

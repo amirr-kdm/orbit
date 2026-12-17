@@ -5,7 +5,7 @@ import Foundation
 // Each side keeps what it had at the last sync, so the two can be merged safely (a change on one side wins over no change on the other).
 
 enum SyncDoc {
-    static let collections = ["tasks", "categories", "sessions", "countdowns", "schedule", "timeSlots", "scheduleDone", "scheduleMoved", "scheduleSkipped",
+    static let collections = ["tasks", "categories", "sessions", "countdowns", "schedule", "timeSlots", "scheduleDone", "scheduleMoved", "scheduleSkipped", "scheduleDeleted",
                               "leitnerBoxes", "leitnerCards", "leitnerLog",
                               "checkGroups", "applyPrograms", "ieltsTests", "ieltsCategories"]
     static let scalars = ["pomodoroMinutes", "breakMinutes", "dailyGoalMinutes", "evenWeekAnchor", "leitnerDailyGoal", "ieltsTargets"]

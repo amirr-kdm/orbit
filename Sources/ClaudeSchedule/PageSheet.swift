@@ -7,6 +7,8 @@ enum PageSheet {
         _ = NSApplication.shared
         let store = AppStore()
         let router = Router()
+        let timer = TimerEngine(store: store)
+        let only = ProcessInfo.processInfo.environment["CS_RENDER_ONLY"]
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let first = store.applyPrograms.first?.id
         let pages: [(String, AnyView)] = [
@@ -20,25 +22,33 @@ enum PageSheet {
             ("ielts", AnyView(IELTSView())),
             ("ielts-report", AnyView(IELTSView())),
             ("checklist", AnyView(ChecklistView(search: "").padding(20))),
+            ("schedule", AnyView(WeeklyScheduleView())),
+            ("today", AnyView(TodayView())),
+            ("tasks", AnyView(TasksView())),
+            ("timer", AnyView(TimerView())),
+            ("countdown", AnyView(CountdownPage())),
+            ("reports", AnyView(ReportsView())),
+            ("calendar", AnyView(CalendarView())),
         ]
         // (this tool runs in its own defaults domain: the app's saved choices are not touched)
         let listPages: [(String, AnyView)] = [("apply-programs-list", AnyView(ApplyView())), ("apply-professors-list", AnyView(ApplyView()))]
         for width in [800, 1400, 1800] {
-            for (name, view) in pages + listPages {
+            for (name, view) in pages + listPages where only == nil || only == name {
                 router.applyTab = name.contains("professors") ? 1 : (name.contains("deadlines") ? 2 : (name.contains("overview") ? 3 : 0))
                 router.applySection = name == "apply-detail-profs" ? 1 : 0
                 router.ieltsTab = name == "ielts-report" ? 1 : 0
                 UserDefaults.standard.set("exams", forKey: "checklist.section")
                 UserDefaults.standard.set(name.hasSuffix("-list") ? "list" : "grid", forKey: "apply.view")
                 UserDefaults.standard.set(name.hasSuffix("-list") ? "list" : "grid", forKey: "apply.profView")
-                let content = view.environment(store).environment(router)
-                    .frame(width: CGFloat(width), height: 1500, alignment: .top)
-                    .background(Color(nsColor: .windowBackgroundColor))
+                let h: CGFloat = ["schedule", "today", "tasks", "timer", "countdown", "calendar"].contains(name) ? 860 : 1500
+                let content = view.environment(store).environment(router).environment(timer)
+                    .frame(width: CGFloat(width), height: h, alignment: .top)
+                    .background(ProcessInfo.processInfo.environment["CS_RENDER_LIGHT"] != nil ? store.settings.template.lightPage : Color(nsColor: .windowBackgroundColor)).foregroundStyle(Color.softInk)
                 let host = NSHostingView(rootView: content)
-                let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: CGFloat(width), height: 1500), styleMask: [.borderless], backing: .buffered, defer: false)
-                win.appearance = NSAppearance(named: .darkAqua)
+                let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: CGFloat(width), height: h), styleMask: [.borderless], backing: .buffered, defer: false)
+                win.appearance = NSAppearance(named: ProcessInfo.processInfo.environment["CS_RENDER_LIGHT"] != nil ? .aqua : .darkAqua)
                 win.contentView = host
-                host.frame = NSRect(x: 0, y: 0, width: CGFloat(width), height: 1500)
+                host.frame = NSRect(x: 0, y: 0, width: CGFloat(width), height: h)
                 host.layoutSubtreeIfNeeded()
                 RunLoop.main.run(until: Date().addingTimeInterval(0.5))
                 host.layoutSubtreeIfNeeded()

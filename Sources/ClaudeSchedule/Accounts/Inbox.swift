@@ -259,7 +259,7 @@ struct NoticeToast: View {
         }
         .padding(14)
         .frame(width: 330, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.regularMaterial))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.softRegular))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(notice.kind.tint.opacity(0.45), lineWidth: 1))
         .shadow(color: .black.opacity(0.3), radius: 18, y: 8)
         .scaleEffect(hover ? 1.02 : 1)

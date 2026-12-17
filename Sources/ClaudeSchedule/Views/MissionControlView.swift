@@ -91,7 +91,7 @@ struct BigDoor: View {
             }
             .padding(24)
             .frame(maxWidth: 300, minHeight: 280)
-            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+            .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.softCard))
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(tint.opacity(hover && !soon ? 0.9 : 0.3), lineWidth: 2))
             .scaleEffect(hover && !soon ? 1.03 : 1)
             .opacity(soon ? 0.55 : 1)
@@ -331,7 +331,7 @@ struct IELTSView: View {
                     .frame(width: 70)
                 }
                 .padding(12)
-                .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .controlBackgroundColor)))
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.softCard))
                 .contentShape(Rectangle())
                 .onTapGesture { editing = t }
                 .contextMenu {

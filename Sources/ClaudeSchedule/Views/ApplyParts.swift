@@ -93,7 +93,7 @@ struct ApplyCard: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+                RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.softCard)
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .fill(LinearGradient(colors: [p.status.color.opacity(0.14), .clear], startPoint: .topLeading, endPoint: .center)))
             )
@@ -174,7 +174,7 @@ struct ApplyRow: View {
         Button(action: open) {
             Group { if compact { compactBody } else { wideBody } }
             .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.softCard))
             .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 2).fill(p.status.color).frame(width: 4).padding(.vertical, 8) }
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(p.status.color.opacity(hover ? 0.6 : 0.15)))
         }
@@ -426,7 +426,7 @@ struct ApplyDeadlinesTab: View {
             Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(Color.softCard))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.2)))
         .opacity(it.done ? 0.6 : 1)
         .contentShape(Rectangle())
@@ -497,7 +497,7 @@ struct ApplyOverviewTab: View {
             Spacer(minLength: 0)
         }
         .padding(14).frame(maxWidth: .infinity, minHeight: 88)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 16).fill(Color.softCard))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(tint.opacity(0.25)))
     }
 
@@ -507,7 +507,7 @@ struct ApplyOverviewTab: View {
             content()
         }
         .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 16).fill(Color.softCard))
     }
 
     private func bar(_ label: String, _ count: Int, _ total: Int, _ color: Color) -> some View {

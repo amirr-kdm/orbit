@@ -112,7 +112,7 @@ struct LeitnerSpelling: View {
             }
         }
         .padding(22)
-        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.softCard))
         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.cyan.opacity(0.25)))
         .animation(.spring(response: 0.45, dampingFraction: 0.85), value: session.phase)
         .onDisappear { if session.phase == .running { session.stop() } }
@@ -371,7 +371,7 @@ struct LeitnerSpellingPage: View {
             .font(small ? .callout : .body)
             .padding(.horizontal, small ? 13 : 16).padding(.vertical, small ? 7 : 10)
             .foregroundStyle(on ? .white : .primary)
-            .background(Capsule().fill(on ? AnyShapeStyle(LeitnerLook.gradient(key)) : AnyShapeStyle(Color(nsColor: .controlBackgroundColor))))
+            .background(Capsule().fill(on ? AnyShapeStyle(LeitnerLook.gradient(key)) : AnyShapeStyle(Color.softCard)))
             .shadow(color: .black.opacity(on ? 0.25 : 0.06), radius: on ? 10 : 4, y: 3)
         }
         .buttonStyle(.plain)

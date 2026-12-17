@@ -51,6 +51,8 @@ struct TasksView: View {
     @State private var newTodo: NewTodo?
     @AppStorage("tasks.noDateOpen") private var noDateOpen = true
     @State private var board = BoardScroll()
+    @State private var selection = BoardSelection()
+    @State private var askDelete = false
 
     private var kind: CalendarKind { store.settings.primaryCalendar }
 
@@ -63,7 +65,10 @@ struct TasksView: View {
             case .list: listView
             case .graph: CategoryGraphView(categoryFilter: categoryFilter, search: search)
             }
+            if mode == .week && selection.isOn { selectionBar }
         }
+        .environment(selection)
+        .onChange(of: mode) { _, m in if m != .week { selection.stop() } }
         .padding(20)
         .navigationTitle("Tasks")
         .searchable(text: $search, prompt: "Search tasks")
@@ -135,11 +140,70 @@ struct TasksView: View {
 
             Spacer()
 
+            if mode == .week {
+                Button { withAnimation(.snappy) { if selection.isOn { selection.stop() } else { selection.isOn = true } } } label: {
+                    Label(selection.isOn ? "Done" : "Select", systemImage: selection.isOn ? "checkmark" : "checkmark.circle")
+                }
+                .help("Tick several to-dos and tasks, then delete them together")
+            }
+
             Picker("Category", selection: $categoryFilter) {
                 Text("All categories").tag(UUID?.none)
                 ForEach(store.orderedCategories) { Text(store.categoryLabel($0.id) ?? $0.name).tag(Optional($0.id)) }
             }
             .frame(width: 210)
+        }
+    }
+
+    // MARK: Select and delete
+
+    private var selectionBar: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(selection.count > 0 ? Color.red : Color.secondary)
+            Text(selection.count == 0 ? "Click the cards to select them" : "\(selection.count) selected").font(.callout.weight(.semibold))
+            Spacer()
+            Button("Select all this week") { selectAllThisWeek() }
+            Button("Clear") { selection.clear() }.disabled(selection.count == 0)
+            Button(role: .destructive) { askDelete = true } label: { Label("Delete…", systemImage: "trash") }
+                .buttonStyle(.borderedProminent).tint(.red).disabled(selection.count == 0)
+            Button("Cancel") { withAnimation(.snappy) { selection.stop() } }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.softRegular))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.red.opacity(0.35)))
+        .confirmationDialog(deleteTitle, isPresented: $askDelete, titleVisibility: .visible) {
+            if selection.occurrences.isEmpty {
+                Button("Delete \(selection.count) task\(selection.count == 1 ? "" : "s")", role: .destructive) { performDelete(futureWeeks: false) }
+            } else {
+                Button("Only this week", role: .destructive) { performDelete(futureWeeks: false) }
+                Button("This week and all coming weeks", role: .destructive) { performDelete(futureWeeks: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if selection.occurrences.isEmpty { Text("They are removed for good.") }
+            else { Text("\(selection.occurrences.count) weekly to-do\(selection.occurrences.count == 1 ? "" : "s") repeat every week. “Only this week” removes just these days and keeps them in the other weeks. “This week and all coming weeks” stops them from here on; the weeks before stay as they were." + (selection.tasks.isEmpty ? "" : " The \(selection.tasks.count) one-off task\(selection.tasks.count == 1 ? "" : "s") are removed for good.")) }
+        }
+    }
+
+    private var deleteTitle: String {
+        selection.occurrences.isEmpty ? "Delete the selected tasks?" : "Delete the selected to-dos in the coming weeks too?"
+    }
+
+    private func selectAllThisWeek() {
+        let week = Cal.persian.dateInterval(of: .weekOfYear, for: anchor)!
+        for d in Cal.persian.days(in: week) {
+            for r in scheduleTodos(on: d) where !r.isMovedAway { selection.add(entry: r.entry.id, day: d) }
+            for t in tasks(on: d) { selection.add(task: t.id) }
+        }
+    }
+
+    private func performDelete(futureWeeks: Bool) {
+        withAnimation(.snappy) {
+            for t in selection.tasks { store.deleteTask(t) }
+            for (_, o) in selection.occurrences {
+                if futureWeeks { store.endEntry(o.entry, fromWeekOf: o.day) } else { store.deleteOccurrence(o.entry, on: o.day) }
+            }
+            selection.stop()
         }
     }
 
@@ -509,7 +573,7 @@ struct DayColumn: View {
         .frame(maxWidth: .infinity, minHeight: 420, alignment: .top)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(isTargeted ? accent.opacity(0.12) : Color(nsColor: .controlBackgroundColor).opacity(0.6))
+                .fill(isTargeted ? accent.opacity(0.12) : Color.softCard.opacity(0.6))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -575,7 +639,7 @@ struct DayHeader: View {
         Button(action: onOpen) {
             ZStack(alignment: .top) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.softCard)
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(isToday ? AnyShapeStyle(accent.gradient) : AnyShapeStyle(Color.primary.opacity(0.05)))
                 }
                 // all the details, fading out as the header shrinks
@@ -703,9 +767,10 @@ struct BoardScheduleCard: View {
         .draggable(DragPayload.occurrence(e.id, row.date)) {
             Label(e.title, systemImage: "arrow.right")
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial))
+                .background(RoundedRectangle(cornerRadius: 8).fill(.softRegular))
         }
         .help("Drag to another day to move just this day's session")
+        .boardSelectable(.occurrence(e.id, row.date))
         .sheet(isPresented: $editing) { ScheduleEntryEditor(entryID: e.id, day: row.date) }
         .contextMenu {
             Button("Edit…") { editing = true }
@@ -749,10 +814,11 @@ struct BoardTaskCard: View {
             if task.priority == .high { Image(systemName: "flag.fill").foregroundStyle(.red) }
         }
         .onHover { hovering = $0 }
+        .boardSelectable(.task(task.id))
         .draggable(DragPayload.task(task.id)) {
             Text(task.title)
                 .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial))
+                .background(RoundedRectangle(cornerRadius: 8).fill(.softRegular))
         }
         .contextMenu {
             Button("Edit", action: onEdit)
@@ -853,7 +919,7 @@ struct BoardCard<Title: View, Meta: View>: View {
         // (no blurred shadow and no whole-card opacity: with fifty cards on the board both are redrawn off-screen at every scroll step)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(missed ? Color.red.opacity(0.16) : Color(nsColor: .controlBackgroundColor).opacity(isDone || isSkipped ? 0.7 : 1))
+                .fill(missed ? Color.red.opacity(0.16) : Color.softCard.opacity(isDone || isSkipped ? 0.7 : 1))
         )
         .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(missed ? Color.red.opacity(0.5) : Color.primary.opacity(hovering ? 0.16 : 0.07), lineWidth: 1))
         .overlay(alignment: .leading) {
@@ -875,7 +941,7 @@ struct BoardCard<Title: View, Meta: View>: View {
                     }
                 }
                 .padding(3)
-                .background(Capsule().fill(Color(nsColor: .controlBackgroundColor)))
+                .background(Capsule().fill(Color.softCard))
                 .padding(4)
             }
         }
@@ -1295,7 +1361,7 @@ struct LeftoversBar: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(width: 250)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.softCard))
     }
 
     private func scheduleChip(_ r: ScheduleTodoRow, today: Date) -> some View {
@@ -1305,7 +1371,7 @@ struct LeftoversBar: View {
                     done: { withAnimation { store.tapStatus(.schedule(e.id), on: r.date) } },
                     today: { withAnimation { store.moveOccurrence(e.id, from: r.date, to: today) } })
             .draggable(DragPayload.occurrence(e.id, r.date)) {
-                Label(e.title, systemImage: "arrow.right").padding(8).background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial))
+                Label(e.title, systemImage: "arrow.right").padding(8).background(RoundedRectangle(cornerRadius: 8).fill(.softRegular))
             }
             .contextMenu {
                 StatusMenuItems(ref: .schedule(e.id), day: r.date)
@@ -1321,7 +1387,7 @@ struct LeftoversBar: View {
                     done: { withAnimation { store.tapStatus(.task(t.id), on: due) } },
                     today: { withAnimation { store.moveTask(t.id, to: today) } })
             .draggable(DragPayload.task(t.id)) {
-                Label(t.title, systemImage: "arrow.right").padding(8).background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial))
+                Label(t.title, systemImage: "arrow.right").padding(8).background(RoundedRectangle(cornerRadius: 8).fill(.softRegular))
             }
             .onTapGesture(count: 2) { onEdit(t) }
     }

@@ -203,7 +203,7 @@ struct CategoryGraphView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
-        .background(Capsule().fill(.regularMaterial))
+        .background(Capsule().fill(.softRegular))
     }
 
     // MARK: Canvas
@@ -468,7 +468,7 @@ struct CategoryGraphView: View {
         .font(.caption)
         .foregroundStyle(.secondary)
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.regularMaterial))
+        .background(RoundedRectangle(cornerRadius: 10).fill(.softRegular))
     }
 
     private var zoomControls: some View {
@@ -483,7 +483,7 @@ struct CategoryGraphView: View {
         }
         .buttonStyle(.borderless)
         .padding(8)
-        .background(Capsule().fill(.regularMaterial))
+        .background(Capsule().fill(.softRegular))
     }
 }
 
@@ -525,7 +525,7 @@ private struct GraphDetails: View {
             }
             .padding(16)
         }
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.regularMaterial))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.softRegular))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.primary.opacity(0.07)))
     }
 

@@ -61,14 +61,14 @@ struct AvatarStack: View {
             ForEach(Array(ids.prefix(limit).enumerated()), id: \.element) { i, id in
                 Avatar(name: service.displayName(id, me: friends.me?.id, friends: friends), color: .accentColor, size: size,
                        planet: service.planet(id, friends: friends))
-                    .overlay(Circle().strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 2))
+                    .overlay(Circle().strokeBorder(Color.softCard, lineWidth: 2))
                     .zIndex(Double(limit - i))
             }
             if ids.count > limit {
                 Text("+\(ids.count - limit)").font(.caption2.weight(.bold))
                     .frame(width: size, height: size)
                     .background(Circle().fill(Color.primary.opacity(0.12)))
-                    .overlay(Circle().strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 2))
+                    .overlay(Circle().strokeBorder(Color.softCard, lineWidth: 2))
             }
         }
     }
@@ -319,7 +319,7 @@ struct ChallengeCard: View {
         .padding(16)
         .background(
             ZStack(alignment: .top) {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.softCard)
                 RoundedRectangle(cornerRadius: 20, style: .continuous).fill(c.type.tint.opacity(0.07))
                 Rectangle().fill(c.type.gradient).frame(height: 4)
             }

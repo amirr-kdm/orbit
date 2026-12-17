@@ -50,6 +50,8 @@ final class AppStore {
     var scheduleMoved: Set<String> = [] { didSet { save() } }
     /// Schedule to-dos given up on a day, keyed "entryID|yyyy-MM-dd"
     var scheduleSkipped: Set<String> = [] { didSet { save() } }
+    /// Single days of a weekly to-do that were deleted ("entryID|yyyy-MM-dd"): the weekly cell stays, that day does not show it
+    var scheduleDeleted: Set<String> = [] { didSet { save() } }
     /// Planets placed in my galaxy, in the order they were added
     var galaxy: [PlacedPlanet] = [] { didSet { save() } }
     /// Planet used as my profile picture
@@ -164,6 +166,7 @@ final class AppStore {
         var scheduleDone: Set<String> = []
         var scheduleMoved: Set<String> = []
         var scheduleSkipped: Set<String> = []
+        var scheduleDeleted: Set<String> = []
         var purchases: [Purchase] = []
         var refundsUsed = 0
         var rocketGrant = 0
@@ -184,7 +187,8 @@ final class AppStore {
         init(tasks: [TaskItem], categories: [Category], sessions: [StudySession], settings: AppSettings,
              schedule: [ScheduleEntry], scheduleDone: Set<String>, scheduleMoved: Set<String>,
              galaxy: [PlacedPlanet], avatarPlanet: String?, solarSystems: [SolarSystem], planners: [Planner],
-             scheduleSkipped: Set<String>, purchases: [Purchase], refundsUsed: Int, rocketGrant: Int, groupWins: [String], claimedGifts: [String], plannerFolders: [PlannerFolder], claimedLevels: [Int], ieltsTests: [IELTSTest], ieltsCategories: [IELTSCategory], applyPrograms: [ApplyProgram], checklist: [CheckItem] = [], checkGroups: [CheckGroup] = []) {
+             scheduleSkipped: Set<String>, purchases: [Purchase], refundsUsed: Int, rocketGrant: Int, groupWins: [String], claimedGifts: [String], plannerFolders: [PlannerFolder], claimedLevels: [Int], ieltsTests: [IELTSTest], ieltsCategories: [IELTSCategory], applyPrograms: [ApplyProgram], checklist: [CheckItem] = [], checkGroups: [CheckGroup] = [], scheduleDeleted: Set<String> = []) {
+            self.scheduleDeleted = scheduleDeleted
             self.checklist = checklist
             self.checkGroups = checkGroups
             self.applyPrograms = applyPrograms
@@ -221,6 +225,7 @@ final class AppStore {
             scheduleDone = try c.decodeIfPresent(Set<String>.self, forKey: .scheduleDone) ?? []
             scheduleMoved = try c.decodeIfPresent(Set<String>.self, forKey: .scheduleMoved) ?? []
             scheduleSkipped = try c.decodeIfPresent(Set<String>.self, forKey: .scheduleSkipped) ?? []
+            scheduleDeleted = try c.decodeIfPresent(Set<String>.self, forKey: .scheduleDeleted) ?? []
             purchases = try c.decodeIfPresent([Purchase].self, forKey: .purchases) ?? []
             refundsUsed = try c.decodeIfPresent(Int.self, forKey: .refundsUsed) ?? 0
             rocketGrant = try c.decodeIfPresent(Int.self, forKey: .rocketGrant) ?? 0
@@ -295,6 +300,7 @@ final class AppStore {
             scheduleDone = snap.scheduleDone
             scheduleMoved = snap.scheduleMoved
             scheduleSkipped = snap.scheduleSkipped
+            scheduleDeleted = snap.scheduleDeleted
             purchases = snap.purchases
             refundsUsed = snap.refundsUsed
             rocketGrant = snap.rocketGrant
@@ -367,7 +373,7 @@ final class AppStore {
                             galaxy: galaxy, avatarPlanet: avatarPlanet, solarSystems: solarSystems,
                             planners: planners, scheduleSkipped: scheduleSkipped,
                             purchases: purchases, refundsUsed: refundsUsed,
-                            rocketGrant: rocketGrant, groupWins: groupWins, claimedGifts: claimedGifts, plannerFolders: plannerFolders, claimedLevels: claimedLevels, ieltsTests: ieltsTests, ieltsCategories: ieltsCategories, applyPrograms: applyPrograms, checklist: [], checkGroups: checkGroups)
+                            rocketGrant: rocketGrant, groupWins: groupWins, claimedGifts: claimedGifts, plannerFolders: plannerFolders, claimedLevels: claimedLevels, ieltsTests: ieltsTests, ieltsCategories: ieltsCategories, applyPrograms: applyPrograms, checklist: [], checkGroups: checkGroups, scheduleDeleted: scheduleDeleted)
         return try? encoder.encode(snap)
     }
 
@@ -446,7 +452,7 @@ final class AppStore {
     /// The colour a schedule cell shows: its category's colour for to-dos when that setting is on, else its own
     func colorHex(of e: ScheduleEntry?) -> String? {
         guard let e else { return nil }
-        if settings.categoryColors, e.kind == .todo, let c = category(e.categoryID) { return c.colorHex }
+        if let c = category(e.categoryID) { return c.colorHex }   // a cell takes its category's colour
         return e.colorHex
     }
     func color(of e: ScheduleEntry) -> Color? { colorHex(of: e).map(Color.init(hex:)) }
@@ -581,11 +587,12 @@ final class AppStore {
 
     /// Does this cell show up in the week containing `date`?
     func applies(_ e: ScheduleEntry, toWeekOf date: Date) -> Bool {
+        if let end = e.endsBefore, Cal.weekStart(date) >= end { return false }   // deleted "from this week on"
         switch e.recurrence {
-        case .weekly: true
-        case .even: parity(ofWeek: date) == .even
-        case .odd: parity(ofWeek: date) == .odd
-        case .once: e.weekStart.map { Cal.weeksBetween($0, date) == 0 } ?? true
+        case .weekly: return true
+        case .even: return parity(ofWeek: date) == .even
+        case .odd: return parity(ofWeek: date) == .odd
+        case .once: return e.weekStart.map { Cal.weeksBetween($0, date) == 0 } ?? true
         }
     }
 
@@ -667,6 +674,7 @@ final class AppStore {
         let mine: (String) -> Bool = { k in ids.contains(String(k.split(separator: "|").first ?? "")) }
         scheduleDone = scheduleDone.filter { !mine($0) }
         scheduleSkipped = scheduleSkipped.filter { !mine($0) }
+        scheduleDeleted = scheduleDeleted.filter { !mine($0) }
         scheduleMoved = scheduleMoved.filter { !mine($0) }
         schedule.removeAll { $0.kind == .todo }
     }
@@ -699,7 +707,7 @@ final class AppStore {
             .compactMap { e -> ScheduleTodoRow? in
                 guard let slot = slot(e.slotID) else { return nil }
                 let day = occurrence(of: e, inWeekOf: date)
-                if isMoved(e.id, from: day) { return nil }
+                if isMoved(e.id, from: day) || isDeletedDay(e.id, day) { return nil }
                 return ScheduleTodoRow(entry: e, slot: slot, date: day,
                                        isDone: isDone(.schedule(e.id), on: day),
                                        isSkipped: isSkipped(.schedule(e.id), on: day))
@@ -713,7 +721,7 @@ final class AppStore {
         let start = Cal.persian.startOfDay(for: day)
         return schedule
             .filter { $0.weekday == weekday && kinds.contains($0.kind) && isShown($0, inWeekOf: day)
-                      && (includeMoved || !isMoved($0.id, from: day)) }
+                      && !isDeletedDay($0.id, day) && (includeMoved || !isMoved($0.id, from: day)) }
             .compactMap { e -> ScheduleTodoRow? in
                 guard let slot = slot(e.slotID) else { return nil }
                 var row = ScheduleTodoRow(entry: e, slot: slot, date: start, isDone: isDone(.schedule(e.id), on: start),
@@ -728,6 +736,21 @@ final class AppStore {
     /// The task that carries a moved occurrence on its new day
     func movedTask(_ entryID: UUID, on day: Date) -> TaskItem? {
         tasks.first { $0.carryEntryID == entryID && ($0.carryDay.map { Cal.persian.isDate($0, inSameDayAs: day) } ?? false) }
+    }
+
+    func isDeletedDay(_ entryID: UUID, _ day: Date) -> Bool { scheduleDeleted.contains(doneKey(entryID, day)) }
+
+    /// Delete one day's occurrence of a weekly to-do (the weekly cell and all other weeks stay)
+    func deleteOccurrence(_ entryID: UUID, on day: Date) {
+        let k = doneKey(entryID, day)
+        scheduleDeleted.insert(k); scheduleDone.remove(k); scheduleSkipped.remove(k)
+    }
+
+    /// Delete a weekly to-do from the week of `day` on: earlier weeks keep it. A "this week only" cell is simply removed.
+    func endEntry(_ entryID: UUID, fromWeekOf day: Date) {
+        guard let e = entry(entryID) else { return }
+        if e.recurrence == .once { deleteEntry(entryID); return }
+        updateEntry(entryID) { $0.endsBefore = Cal.weekStart(day) }
     }
 
     func isMoved(_ entryID: UUID, from day: Date) -> Bool {
@@ -866,7 +889,7 @@ final class AppStore {
         let weekday = Cal.weekdayIndex(day)
         return schedule
             .filter { $0.weekday == weekday && $0.kind == .todo && isShown($0, inWeekOf: day)
-                      && !isMoved($0.id, from: day) }
+                      && !isMoved($0.id, from: day) && !isDeletedDay($0.id, day) }
             .compactMap { e -> TodoItem? in
                 guard let slot = slot(e.slotID) else { return nil }
                 let detail = categoryLabel(e.categoryID).map { "\(slot.title) · \($0)" } ?? slot.title

@@ -486,7 +486,7 @@ struct InvitePicker: View {
                                         .overlay(alignment: .bottomTrailing) {
                                             if on || done {
                                                 Image(systemName: "checkmark.circle.fill").foregroundStyle(done ? .gray : .green)
-                                                    .background(Circle().fill(.background)).offset(x: 4, y: 4)
+                                                    .background(Circle().fill(Color.softCard)).offset(x: 4, y: 4)
                                             }
                                         }
                                     Text(f.profile.name).font(.caption).lineLimit(1).frame(width: 64)

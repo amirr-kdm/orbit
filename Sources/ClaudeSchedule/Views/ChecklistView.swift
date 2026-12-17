@@ -135,7 +135,7 @@ struct ChecklistView: View {
             }
             .foregroundStyle(on ? Color.white : Color.primary)
             .padding(16).frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(on ? AnyShapeStyle(LinearGradient(colors: [tint, tint.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(Color(nsColor: .controlBackgroundColor))))
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(on ? AnyShapeStyle(LinearGradient(colors: [tint, tint.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(Color.softCard)))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(on ? Color.white.opacity(0.2) : tint.opacity(0.3), lineWidth: 1))
             .shadow(color: on ? tint.opacity(0.35) : .clear, radius: 10, y: 4)
             .contentShape(Rectangle())
@@ -332,7 +332,7 @@ private struct CheckGroupCard: View {
                 .padding(12)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.softCard))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(group.isComplete ? green.opacity(0.5) : tint.opacity(0.25), lineWidth: group.isComplete ? 1.5 : 1))
         .alert("Rename category", isPresented: $renaming) {
             TextField("Category name", text: $draftTitle)

@@ -63,7 +63,7 @@ struct IELTSReport: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.softCard)
                 .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(LinearGradient(colors: [tint.opacity(0.10), .clear], startPoint: .topLeading, endPoint: .center)))
         )
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(tint.opacity(0.22)))
@@ -107,7 +107,7 @@ struct IELTSReport: View {
             HStack { Text("Overall").font(.caption.weight(.bold)); Spacer(minLength: 10); Text(IELTSTest.format(t.overall)).font(.caption.weight(.bold).monospacedDigit()).foregroundStyle(red) }
         }
         .padding(9).frame(width: 150)
-        .background(RoundedRectangle(cornerRadius: 10).fill(.regularMaterial))
+        .background(RoundedRectangle(cornerRadius: 10).fill(.softRegular))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.12)))
         .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
     }
@@ -183,7 +183,7 @@ struct IELTSReport: View {
                         .interpolationMethod(.catmullRom).lineStyle(StrokeStyle(lineWidth: 2.8, lineCap: .round, lineJoin: .round))
                         .foregroundStyle(s.color)
                     PointMark(x: .value("Date", t.date), y: .value("Band", t.band(s)!))
-                        .symbol { Circle().fill(s.color).frame(width: t.id == hoverSkills ? 11 : 7).overlay(Circle().strokeBorder(Color(nsColor: .controlBackgroundColor), lineWidth: 1.5)) }
+                        .symbol { Circle().fill(s.color).frame(width: t.id == hoverSkills ? 11 : 7).overlay(Circle().strokeBorder(Color.softCard, lineWidth: 1.5)) }
                 }
             }
             ForEach(IELTSSkill.allCases.filter { !hidden.contains($0) }) { s in

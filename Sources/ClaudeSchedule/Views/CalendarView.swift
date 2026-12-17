@@ -299,7 +299,7 @@ struct DayCell: View {
         .frame(maxWidth: .infinity, minHeight: 108, maxHeight: 108, alignment: .topLeading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isSelected ? accent.opacity(0.18) : Color(nsColor: .controlBackgroundColor))
+                .fill(isSelected ? accent.opacity(0.18) : Color.softCard)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
